@@ -873,9 +873,9 @@ class VideoTranscriber {
       const task = await r.json();
 
       let filename;
-      if      (type === 'script')      filename = task.script_path      ? task.script_path.split('/').pop()      : `transcript_${task.safe_title||'x'}_${task.short_id||'x'}.md`;
-      else if (type === 'summary')     filename = task.summary_path     ? task.summary_path.split('/').pop()     : `summary_${task.safe_title||'x'}_${task.short_id||'x'}.md`;
-      else if (type === 'translation') filename = task.translation_path ? task.translation_path.split('/').pop() : `translation_${task.safe_title||'x'}_${task.short_id||'x'}.md`;
+      if      (type === 'script')      filename = task.script_path      ? task.script_path.split(/[\\/]/).pop()      : `transcript_${task.safe_title||'x'}_${task.short_id||'x'}.md`;
+      else if (type === 'summary')     filename = task.summary_path     ? task.summary_path.split(/[\\/]/).pop()     : `summary_${task.safe_title||'x'}_${task.short_id||'x'}.md`;
+      else if (type === 'translation') filename = task.translation_path ? task.translation_path.split(/[\\/]/).pop() : `translation_${task.safe_title||'x'}_${task.short_id||'x'}.md`;
       else throw new Error('Unknown type');
 
       const a = document.createElement('a');

@@ -93,6 +93,25 @@ class DedupTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail("condition not met")
 
+    def test_delete_persists_and_closes_stream(self):
+        tid = self.submit()
+        queue = asyncio.Queue()
+        main.sse_connections[tid] = [queue]
+        try:
+            self.assertEqual(self.client.delete("/api/task/" + tid).status_code, 200)
+            self.assertNotIn(tid, main.load_tasks())
+            self.assertEqual(json.loads(queue.get_nowait())["status"], "error")
+        finally:
+            main.sse_connections.pop(tid, None)
+
+    def test_download_and_track_affect_dedup(self):
+        def start(keep, language):
+            response = self.client.post("/api/process-video", data={
+                "url": "https://youtu.be/YsxaXNWyiwQ", "download_video": keep,
+                "audio_language": language})
+            return response.json()["task_id"]
+        self.assertEqual(len({start("0", "en"), start("1", "en"), start("1", "fr")}), 3)
+
     def test_same_settings_reuse_running_task(self):
         first = self.submit()
         second = self.submit()
@@ -140,6 +159,20 @@ class DedupTests(unittest.TestCase):
         main.sse_connections.pop(first, None)
 
 
+class ScratchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_track_skips_captions_and_cleans_up_on_error(self):
+        from unittest.mock import patch
+        tid = "test-audio"
+        main.tasks[tid] = {"status": "processing"}
+        with patch.object(main.video_processor, "fetch_subtitles") as captions, patch.object(
+                main.video_processor, "download_and_convert", side_effect=RuntimeError("offline")) as download:
+            await main.process_video_task(tid, URL, "en", want_video=False, audio_language="fr")
+            captions.assert_not_called()
+            self.assertEqual(download.call_args.kwargs["audio_language"], "fr")
+            self.assertFalse(download.call_args.args[1].exists())
+            self.assertEqual(main.tasks.pop(tid)["status"], "error")
+
+
 class ShutdownTests(unittest.TestCase):
     """热重载/停服不能被挂着的 SSE 连接或后台线程卡住。"""
 
@@ -173,6 +206,14 @@ class ShutdownTests(unittest.TestCase):
 
 
 class FrontendCacheTests(unittest.TestCase):
+    def test_custom_model_endpoint_requires_its_own_key(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-only"}), patch.object(
+                main.openai, "OpenAI") as client_factory, TestClient(main.app) as client:
+            response = client.post("/api/models", data={"base_url": "https://example.org/v1"})
+            self.assertEqual(response.status_code, 400)
+            client_factory.assert_not_called()
+
     def test_page_and_static_files_are_revalidated(self):
         with TestClient(main.app) as client:
             for path in ("/", "/static/app.js"):

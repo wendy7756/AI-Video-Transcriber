@@ -1,6 +1,8 @@
 # AI视频转录器 Docker镜像 — Python 与本地推荐环境对齐（3.12），依赖与 requirements.txt 一致
 FROM python:3.12-slim-bookworm
 
+COPY --from=denoland/deno:bin-2.9.7 /deno /usr/local/bin/deno
+
 WORKDIR /app
 
 # 系统依赖（FFmpeg：链接下载与本地上传转码）

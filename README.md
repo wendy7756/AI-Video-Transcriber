@@ -43,7 +43,8 @@ An AI-powered tool to transcribe, summarize, and archive videos and podcasts —
 
 ### Prerequisites
 
-- Python 3.8+
+- Python 3.11+
+- [Deno 2.x](https://deno.com/) (YouTube)
 - FFmpeg (required for yt-dlp audio extraction, merging downloaded video, and normalizing uploaded media)
 - An API key from any OpenAI-compatible provider (OpenAI, OpenRouter, etc.) — configurable directly in the UI, no server-side env var needed
 
@@ -145,6 +146,8 @@ python3 start.py --prod
 <a id="usage-guide"></a>
 
 ## 📖 Usage Guide
+
+Paste a YouTube link to discover audio tracks. For multilingual videos, English is selected when available. Choosing a track runs Whisper on that audio instead of using platform captions. The summary language is independent. Temporary conversion files are removed after each web job. Downloadable results are kept.
 
 **1. Choose your input — URL or file**
 
@@ -651,6 +654,7 @@ The full product goes further:
 
 ## More from the same developer
 
+- **[YouTube to MP3](https://github.com/Clara-Vale-Studio/youtube-to-mp3)** is an open-source tool that converts YouTube videos or local media files to MP3. For multilingual videos, choose the audio track you want before downloading.
 - Recording a video? Try the [best free teleprompter](https://teleprompter.works) — use the browser version or download the [app version]((https://apps.apple.com/app/teleprompter-scrolling-scripts/id6767148844))for a better experience.
 - Growing a product on Pinterest? [GetPinFast](https://getpin.fast) is a Pinterest growth tool for more traffic and conversions.
 - Writing through your thoughts? [3 Pages Daily](https://3pagesdaily.com) helps you remember the past, make sense of the present, and shape what comes next.

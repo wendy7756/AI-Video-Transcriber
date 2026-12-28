@@ -2,6 +2,28 @@
    AI Video Transcriber · app.js
    ──────────────────────────────────────────────────────────── */
 
+function renderMarkdown(text) {
+  return DOMPurify.sanitize(marked.parse(text), {USE_PROFILES: {html:true}, FORBID_TAGS:['img','video','audio','form','style']});
+}
+
+function drawWaves() {
+  const waves = document.getElementById('waves');
+  for (let i=0; i<40; i++) {
+    const line=document.createElementNS(waves.namespaceURI, 'path');
+    let d='';
+    for(let x=0; x<=1440; x+=4) {
+      const y=213+(i-20)*3.5+Math.sin(x*.013+i*.049)*75+Math.sin(x*.021-i*.047)*42+Math.cos(x*.006+i*.028)*37;
+      d+=(x?'L':'M')+x+','+y.toFixed(1);
+    }
+    line.setAttribute('d', d);
+    line.setAttribute('stroke','url(#hue)');
+    line.setAttribute('fill','none');
+    line.setAttribute('opacity','.53');
+    line.setAttribute('stroke-width','1.4');
+    waves.append(line);
+  }
+}
+
 class VideoTranscriber {
   constructor() {
     this.currentTaskId  = null;
@@ -17,9 +39,20 @@ class VideoTranscriber {
 
     this.i18n = {
       en: {
+        upload_formats: 'MP4, MP3, WAV, TXT and more · Up to 200 MB',
+        upload_files_btn: 'Upload file',
+        upload_or: 'Drop a file here or browse',
+        footer_text: 'Supports 30+ platforms, including YouTube, TikTok and Bilibili.',
+        video_url_placeholder: 'Paste a YouTube, TikTok or Bilibili link…',
+        subtitle: 'Turn videos into transcripts, translations and AI summaries.',
+        choose: 'Choose a file to transcribe.',
+        automatic: 'Automatic',
+        original: 'original',
+        unavailable: 'Audio languages unavailable. Continue with automatic detection.',
+        checking: 'Checking audio languages…',
+        audio_language: 'Audio language',
+        paste: 'Paste link',
         title:                   'AI Video Transcriber',
-        subtitle:                'Automatic transcription, AI summary, and original video download for 30+ platforms',
-        video_url_placeholder:   'Paste YouTube, Tiktok, Bilibili or other platform video URLs...',
         start_transcription:     'Transcribe',
         ai_settings:             'AI Settings',
         model_base_url:          'Model API Base URL',
@@ -41,7 +74,6 @@ class VideoTranscriber {
         download_translation:    'Download translation',
         download_summary:        'Download summary',
         empty_hint:              'Paste a video URL or drop a file above and let AI do the heavy lifting.',
-        footer_text:             'This tool is part of <a href="https://sipsip.ai" target="_blank" style="color:#fff;text-decoration:none;">sipsip.ai</a> — distill anything and get daily AI briefs from your favorite creators',
         processing:              'Processing…',
         downloading_video:       'Downloading audio…',
         parsing_video:           'Parsing video info…',
@@ -62,9 +94,6 @@ class VideoTranscriber {
         fetching_models:         'Fetching models…',
         models_loaded:           (n) => `${n} models loaded`,
         models_error:            'Failed to fetch models',
-        upload_or:               'or drop your files',
-        upload_formats:          '.mp3 · .mp4 · .wav · .m4a · .webm · .mkv · .ogg · .flac',
-        upload_files_btn:        'Upload files',
         error_upload_type:       'Unsupported file type',
         error_upload_empty:      'File is empty',
         error_upload_size:       (mb) => `File exceeds ${mb} MB limit`,
@@ -78,8 +107,19 @@ class VideoTranscriber {
         no_speech_notice:        'No speech detected in this video, so there is nothing to transcribe. Summary and translation are skipped — the original video is still available below.',
       },
       zh: {
+        upload_formats: '支持 MP4、MP3、WAV、TXT 等格式 · 最大 200 MB',
+        upload_files_btn: '上传文件',
+        upload_or: '拖放文件到此处，或点击选择',
+        footer_text: '支持 YouTube、TikTok、哔哩哔哩等 30 多个平台。',
+        subtitle: '将视频转成文字，生成翻译和 AI 摘要。',
+        choose: '请先选择要转录的文件。',
+        automatic: '自动识别',
+        original: '原声',
+        unavailable: '未能读取音轨，可继续使用自动识别。',
+        checking: '正在检测音轨…',
+        audio_language: '音轨语言',
+        paste: '粘贴链接',
         title:                   'AI 视频转录器',
-        subtitle:                '粘贴 YouTube、TikTok 或任意公开视频链接，获取转录文本、AI 摘要，并下载原视频。',
         video_url_placeholder:   '请输入视频链接…',
         start_transcription:     '开始转录',
         ai_settings:             'AI 设置',
@@ -102,7 +142,6 @@ class VideoTranscriber {
         download_translation:    '下载翻译',
         download_summary:        '下载摘要',
         empty_hint:              '在上方粘贴视频链接或拖放文件，让 AI 来处理一切。',
-        footer_text:             '本工具是 <a href="https://sipsip.ai" target="_blank" style="color:#fff;text-decoration:none;">sipsip.ai</a> 的一部分 — 提取任何内容要点并构建你自己的知识库。',
         processing:              '处理中…',
         downloading_video:       '正在下载音频…',
         parsing_video:           '正在解析视频信息…',
@@ -123,9 +162,6 @@ class VideoTranscriber {
         fetching_models:         '正在获取模型列表…',
         models_loaded:           (n) => `已加载 ${n} 个模型`,
         models_error:            '获取模型失败',
-        upload_or:               '或拖放文件到此处',
-        upload_formats:          '.mp3 · .mp4 · .wav · .m4a · .webm · .mkv · .ogg · .flac',
-        upload_files_btn:        '上传文件',
         error_upload_type:       '不支持的文件类型',
         error_upload_empty:      '文件为空',
         error_upload_size:       (mb) => `文件超过 ${mb} MB 限制`,
@@ -200,7 +236,25 @@ class VideoTranscriber {
 
   /* ── Events ───────────────────────────────────────────── */
   _bindEvents() {
-    this.form.addEventListener('submit', (e) => { e.preventDefault(); this._startTranscription(); });
+    this.trackSelect = document.getElementById('audioLanguage');
+    this.linkMode = document.getElementById('linkMode');
+    this.fileMode = document.getElementById('fileMode');
+    this.linkMode.onclick = () => this._source(false);
+    this.fileMode.onclick = () => this._source(true);
+    this.videoUrlInput.oninput = () => this._detectTracks();
+    this.uploadZone.onkeydown = e => {
+      if (e.target === this.uploadZone && ['Enter',' '].includes(e.key)) {
+        e.preventDefault();
+        this.fileInput.click();
+      }
+    };
+    this.form.addEventListener('submit', e => {
+      e.preventDefault();
+      if (this.useFile) {
+        if (!this.pendingFile) return this._showError(this.t('choose'));
+        this._startFileUpload(this.pendingFile);
+      } else if (!this.checking) this._startTranscription();
+    });
 
     this.langToggle.addEventListener('click', () => {
       this._switchLang(this.currentLang === 'en' ? 'zh' : 'en');
@@ -259,7 +313,7 @@ class VideoTranscriber {
       this.fileInput.addEventListener('change', () => {
         const f = this.fileInput.files && this.fileInput.files[0];
         this.fileInput.value = '';
-        if (f) this._startFileUpload(f);
+        if (f) this._pick(f);
       });
       ['dragenter', 'dragover'].forEach((ev) => {
         this.uploadZone.addEventListener(ev, (e) => {
@@ -279,7 +333,7 @@ class VideoTranscriber {
         e.stopPropagation();
         this.uploadZone.classList.remove('dragover');
         const f = e.dataTransfer.files && e.dataTransfer.files[0];
-        if (f) this._startFileUpload(f);
+        if (f) this._pick(f);
       });
     }
   }
@@ -311,6 +365,12 @@ class VideoTranscriber {
       if (typeof v === 'string') { el.title = v; el.setAttribute('aria-label', v); }
     });
 
+    const title = document.querySelector('.page-title');
+    const emphasis = document.createElement('em');
+    emphasis.textContent = lang==='en' ? 'Transcriber' : '转录器';
+    title.replaceChildren(lang==='en' ? 'AI Video ' : 'AI 视频', emphasis);
+    this._renderTracks();
+    if (this.pendingFile) this._pick(this.pendingFile);
     this._applyMediaLabels();
   }
 
@@ -411,6 +471,79 @@ class VideoTranscriber {
   }
 
   /* ── Transcription ────────────────────────────────────── */
+  _source(file) {
+    this.useFile = file;
+    this.fileMode.setAttribute('aria-pressed', file);
+    this.linkMode.setAttribute('aria-pressed', !file);
+    this.form.hidden = this.videoUrlInput.disabled = file;
+    document.getElementById('uploadSection').hidden = !file;
+    this.keepVideo.closest('label').hidden = file;
+    this._hideError();
+    this._detectTracks();
+  }
+
+  _pick(file) {
+    this.pendingFile = file;
+    this.uploadZone.querySelector('.upload-or').textContent = file.name;
+    this._hideError();
+  }
+
+  _renderTracks() {
+    const selected = this.trackSelect.value;
+    this.trackSelect.replaceChildren();
+    const names = new Intl.DisplayNames([this.currentLang], {type:'language'});
+    for (const track of this.tracks || []) {
+      let label = track.code;
+      try { label = names.of(track.code); } catch {}
+      if (track.original) label += ' (' + this.t('original') + ')';
+      this.trackSelect.add(new Option(label, track.code));
+    }
+    if (this.tracks?.length) {
+      const preferred = this.tracks.find(t=>t.code==='en') ||
+        this.tracks.find(t=>t.code.startsWith('en-')) || this.tracks.find(t=>t.original);
+      if (!preferred) this.trackSelect.add(new Option(this.t('automatic'),''),0);
+      this.trackSelect.value = selected || preferred?.code || '';
+    }
+    const status = document.getElementById('trackStatus');
+    status.hidden = !this.trackMessage;
+    status.textContent = this.trackMessage ? this.t(this.trackMessage) : '';
+    document.getElementById('trackRow').hidden = !this.tracks?.length;
+  }
+
+  _detectTracks() {
+    clearTimeout(this.trackTimer);
+    this.trackRequest?.abort();
+    this.tracks = [];
+    this.trackMessage = '';
+    this.checking = this.submitBtn.disabled = false;
+    this._renderTracks();
+    const url = this.videoUrlInput.value.trim();
+    if (this.useFile || !/^https?:\/\/(?:(?:www\.|music\.|m\.)?youtube(?:-nocookie)?\.com\/(?:watch\?.*?v=|shorts\/|embed\/|live\/)|youtu\.be\/)[\w-]{11}/i.test(url)) return;
+    const request = this.trackRequest = new AbortController();
+    this.checking = this.submitBtn.disabled = true;
+    this.trackMessage = 'checking';
+    this._renderTracks();
+    this.trackTimer = setTimeout(async () => {
+      try {
+        const response = await fetch(this.apiBase+'/audio-tracks', {
+          method:'POST', body:new URLSearchParams({url}), signal:request.signal
+        });
+        if (!response.ok) throw Error();
+        const tracks = await response.json();
+        if (request.signal.aborted) return;
+        this.tracks = tracks.length>1 ? tracks : [];
+        this.trackMessage = '';
+      } catch {
+        if (!request.signal.aborted) this.trackMessage = 'unavailable';
+      } finally {
+        if (!request.signal.aborted) {
+          this.checking = this.submitBtn.disabled = false;
+          this._renderTracks();
+        }
+      }
+    },450);
+  }
+
   async _startTranscription() {
     if (this.submitBtn.disabled) return;
 
@@ -425,7 +558,8 @@ class VideoTranscriber {
 
     try {
       const fd = new FormData();
-      fd.append('url',              url);
+      fd.append('url', url);
+      if (this.trackSelect.value) fd.append('audio_language', this.trackSelect.value);
       fd.append('summary_language', sumLang);
       fd.append('download_video',   this.keepVideo && this.keepVideo.checked ? '1' : '0');
 
@@ -745,8 +879,8 @@ class VideoTranscriber {
     const summary     = task.summary;
     const translation = task.translation;
 
-    this.scriptContent.innerHTML  = script    ? marked.parse(script)      : '';
-    this.summaryContent.innerHTML = summary   ? marked.parse(summary)     : '';
+    this.scriptContent.innerHTML  = script    ? renderMarkdown(script)      : '';
+    this.summaryContent.innerHTML = summary   ? renderMarkdown(summary)     : '';
 
     // No speech in the source: there is no summary or translation to show, and
     // the backend deliberately skipped the LLM so nothing gets fabricated.
@@ -758,7 +892,7 @@ class VideoTranscriber {
     const s = this._normLangTab(task.summary_language);
     const showTranslation = !noSpeech && Boolean(translation) && d && s && d !== s;
     if (showTranslation) {
-      this.translationContent.innerHTML = marked.parse(translation);
+      this.translationContent.innerHTML = renderMarkdown(translation);
       this.translationTabItem.style.display = 'flex';
     } else {
       this.translationTabItem.style.display = 'none';
@@ -892,9 +1026,11 @@ class VideoTranscriber {
   /* ── UI helpers ───────────────────────────────────────── */
   _setLoading(on) {
     this.submitBtn.disabled = on;
+    this.linkMode.disabled = this.fileMode.disabled = this.trackSelect.disabled = on;
+    this.videoUrlInput.disabled = on || !!this.useFile;
     this.submitBtn.innerHTML = on
       ? `<span class="spinner"></span> ${this.t('processing')}`
-      : `<i class="fas fa-search"></i> <span>${this.t('start_transcription')}</span>`;
+      : `<i class="fas fa-bolt"></i> <span data-i18n="start_transcription">${this.t('start_transcription')}</span>`;
     if (this.uploadPickBtn) this.uploadPickBtn.disabled = on;
     if (this.uploadZone) {
       this.uploadZone.style.pointerEvents = on ? 'none' : '';
@@ -920,6 +1056,7 @@ class VideoTranscriber {
 
 /* ── Boot ──────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
+  drawWaves();
   window.vt = new VideoTranscriber();
 });
 

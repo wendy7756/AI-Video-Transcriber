@@ -11,6 +11,35 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+LANGUAGE_CODE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
+
+
+def media_format(language="", height=None):
+    if language and not LANGUAGE_CODE.fullmatch(language):
+        raise ValueError("Invalid audio language")
+    lang = f"[language={language}]" if language else ""
+    if height is None:
+        return f"bestaudio{lang}/best{lang}"
+    size = f"[height<=?{height}]"
+    return (f"bestvideo{size}[ext=mp4]+bestaudio[ext=m4a]{lang}/"
+            f"bestvideo{size}+bestaudio{lang}/best{size}{lang}/best{lang}")
+
+
+def audio_tracks(url):
+    opts = dict(quiet=True, no_warnings=True, noplaylist=True,
+                socket_timeout=12, retries=1, extractor_retries=1)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+    tracks = {}
+    for fmt in info.get("formats", []):
+        code = fmt.get("language") or ""
+        if fmt.get("acodec") in (None, "none") or not LANGUAGE_CODE.fullmatch(code):
+            continue
+        original = "original" in (fmt.get("format_note") or "").lower()
+        tracks[code] = tracks.get(code, False) or original
+    return [{"code": code, "original": original} for code, original in tracks.items()]
+
+
 class VideoProcessor:
     """视频处理器，使用yt-dlp下载和转换视频"""
     
@@ -64,6 +93,7 @@ class VideoProcessor:
         output_dir: Path,
         stem: str,
         max_height: int = 720,
+        audio_language: str = "",
     ) -> tuple[Optional[str], Optional[str]]:
         """
         下载带画面的原始视频，用于结果页预览与「下载原视频」。
@@ -79,11 +109,7 @@ class VideoProcessor:
             output_dir.mkdir(exist_ok=True)
 
             # height<=? 是 yt-dlp 的「软条件」：没有符合的清晰度时不会直接失败
-            fmt = (
-                f"bestvideo[height<=?{max_height}][ext=mp4]+bestaudio[ext=m4a]/"
-                f"bestvideo[height<=?{max_height}]+bestaudio/"
-                f"best[height<=?{max_height}]/best"
-            )
+            fmt = media_format(audio_language, max_height)
             ydl_opts = {
                 'format': fmt,
                 'merge_output_format': 'mp4',
@@ -388,6 +414,7 @@ class VideoProcessor:
         url: str,
         output_dir: Path,
         prefetched_title: Optional[str] = None,
+        audio_language: str = "",
     ) -> tuple[str, str]:
         """
         下载视频并转换为m4a格式。
@@ -405,6 +432,7 @@ class VideoProcessor:
             
             # 更新yt-dlp选项
             ydl_opts = self.ydl_opts.copy()
+            ydl_opts["format"] = media_format(audio_language)
             ydl_opts['outtmpl'] = output_template
             
             logger.info(f"开始下载视频: {url}")
@@ -440,31 +468,28 @@ class VideoProcessor:
                     raise Exception("未找到下载的音频文件")
             
             # 校验时长，如果和源视频差异较大，尝试一次ffmpeg规范化重封装
-            try:
-                import subprocess, shlex
-                probe_cmd = f"ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 {shlex.quote(audio_file)}"
-                out = subprocess.check_output(probe_cmd, shell=True).decode().strip()
-                actual_duration = float(out) if out else 0.0
-            except Exception as _:
-                actual_duration = 0.0
-            
-            if expected_duration and actual_duration and abs(actual_duration - expected_duration) / expected_duration > 0.1:
-                logger.warning(
-                    f"音频时长异常，期望{expected_duration}s，实际{actual_duration}s，尝试重封装修复…"
-                )
+            def probe(path):
+                result = subprocess.check_output([
+                    "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1", path,
+                ], timeout=20)
+                return float(result.strip())
+
+            if expected_duration:
                 try:
-                    fixed_path = str(output_dir / f"audio_{unique_id}_fixed.m4a")
-                    fix_cmd = f"ffmpeg -y -i {shlex.quote(audio_file)} -vn -c:a aac -b:a 160k -movflags +faststart {shlex.quote(fixed_path)}"
-                    subprocess.check_call(fix_cmd, shell=True)
-                    # 用修复后的文件替换
-                    audio_file = fixed_path
-                    # 重新探测
-                    out2 = subprocess.check_output(probe_cmd.replace(shlex.quote(audio_file.rsplit('.',1)[0]+'.m4a'), shlex.quote(audio_file)), shell=True).decode().strip()
-                    actual_duration2 = float(out2) if out2 else 0.0
-                    logger.info(f"重封装完成，新时长≈{actual_duration2:.2f}s")
-                except Exception as e:
-                    logger.error(f"重封装失败：{e}")
-            
+                    duration = await asyncio.to_thread(probe, audio_file)
+                    if abs(duration - expected_duration) > expected_duration * 0.1:
+                        fixed_path = str(output_dir / f"audio_{unique_id}_fixed.m4a")
+                        await asyncio.to_thread(subprocess.check_call, [
+                            "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", audio_file,
+                            "-vn", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", fixed_path,
+                        ], timeout=600)
+                        fixed_duration = await asyncio.to_thread(probe, fixed_path)
+                        if abs(fixed_duration - expected_duration) < abs(duration - expected_duration):
+                            audio_file = fixed_path
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    logger.warning("音频时长检查失败，保留原文件: %s", exc)
+
             logger.info(f"音频文件已保存: {audio_file}")
             return audio_file, video_title
             

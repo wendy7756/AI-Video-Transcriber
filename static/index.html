@@ -4,32 +4,33 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI Video Transcriber</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.2/marked.min.js"></script>
+  <link rel="icon" href="data:,">
+  <script defer src="/static/vendor/marked.umd.js"></script>
+  <script defer src="/static/vendor/purify.min.js"></script>
   <style>
     :root {
-      --bg:           #000000;
-      --surface:      #08090c;
-      --surface-2:    #0e1015;
-      --surface-3:    #15181f;
-      --border:       #1c2029;
-      --border-light: #2a303c;
-      --accent:       #22d3ee;
-      --accent-h:     #4ce0f7;
-      --accent-dim:   #0e7490;
-      --accent-text:  #67e8f9;
-      --accent-2:     #818cf8;
-      --glow:         34, 211, 238;
-      --purple:       #a78bfa;
-      --purple-h:     #c9bcff;
-      --purple-rgb:   167, 139, 250;
-      --link:         #3ddbff;
-      --link-h:       #7de9ff;
-      --text:         #e5e9f0;
-      --text-muted:   #8b94a6;
-      --text-dim:     #545d6e;
-      --success:      #34d399;
-      --error:        #f87171;
+      --bg:           #faf9f6;
+      --surface:      #ffffff;
+      --surface-2:    #f8f7fc;
+      --surface-3:    #f0edfc;
+      --border:       #e7e4ed;
+      --border-light: #d7d2e7;
+      --accent:       #6143e8;
+      --accent-h:     #5233d4;
+      --accent-dim:   #765dee;
+      --accent-text:  #5b40d9;
+      --accent-2:     #9075ee;
+      --glow:         97, 67, 232;
+      --purple:       #6643d9;
+      --purple-h:     #512cc3;
+      --purple-rgb:   97, 67, 232;
+      --link:         #6143e8;
+      --link-h:       #4926c6;
+      --text:         #221e37;
+      --text-muted:   #68637a;
+      --text-dim:     #716c82;
+      --success:      #087b56;
+      --error:        #b52d4a;
       --r:            12px;
       --r-sm:         8px;
       --mono:         ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
@@ -46,20 +47,9 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Ambient glow — sits behind everything, never intercepts clicks */
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-      background:
-        radial-gradient(920px 520px at 12% -12%, rgba(34,211,238,.10), transparent 62%),
-        radial-gradient(760px 460px at 88% -4%,  rgba(129,140,248,.09), transparent 62%);
-    }
     .navbar, .main { position: relative; z-index: 1; }
 
-    ::selection { background: rgba(var(--glow), .28); color: #fff; }
+    ::selection { background: rgba(var(--glow), .28); color: var(--text); }
 
     /* ── Navbar ─────────────────────────────────────────── */
     .navbar {
@@ -68,7 +58,7 @@
       justify-content: space-between;
       padding: 14px 28px;
       border-bottom: 1px solid var(--border);
-      background: rgba(0,0,0,.55);
+      background: transparent;
       backdrop-filter: blur(12px);
     }
 
@@ -81,10 +71,10 @@
     .nav-logo-text {
       font-size: 15px;
       font-weight: 650;
-      color: #fff;
+      color: var(--text);
       letter-spacing: -0.01em;
     }
-    .nav-logo-text em { color: #fff; font-style: normal; }
+    .nav-logo-text em { color: var(--text); font-style: normal; }
 
     .lang-btn {
       background: var(--surface-2);
@@ -119,7 +109,7 @@
       line-height: 1.15;
       letter-spacing: -0.025em;
       margin-bottom: 10px;
-      color: #fff;
+      color: var(--text);
       text-align: center;
     }
     .page-sub {
@@ -183,8 +173,8 @@
     }
 
     .btn-go {
-      background: linear-gradient(135deg, #7fe9f8 0%, #a9b3fc 100%);
-      color: #0a1420;
+      background: var(--accent);
+      color: #fff;
       border: none;
       border-radius: 10px;
       padding: 13px 22px;
@@ -485,7 +475,7 @@
 
     /* ── Result panel ────────────────────────────────────── */
     .result-panel {
-      background: linear-gradient(180deg, var(--surface) 0%, rgba(8,9,12,.6) 100%);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--r);
       margin-top: 14px;
@@ -648,7 +638,7 @@
       border: 1px solid rgba(251, 191, 36, .3);
       background: rgba(251, 191, 36, .08);
       border-radius: var(--r-sm);
-      color: #fcd34d;
+      color: #80530a;
       font-size: 13px;
       line-height: 1.6;
     }
@@ -751,7 +741,7 @@
     }
     .btn-media-dl:hover {
       background: rgba(var(--glow), .15);
-      color: #fff;
+      color: var(--text);
       box-shadow: 0 0 0 3px rgba(var(--glow), .12);
     }
     /* Sits at the right end of the tab row, opposite the three tabs */
@@ -776,7 +766,7 @@
       display: inline-block;
       width: 15px; height: 15px;
       border: 2px solid rgba(10,20,32,.3);
-      border-top-color: #0a1420;
+      border-top-color: #fff;
       border-radius: 50%;
       animation: spin .7s linear infinite;
       flex-shrink: 0;
@@ -797,13 +787,14 @@
       .media-video { max-height: 260px; }
     }
   </style>
+  <link rel="stylesheet" href="/static/light.css">
 </head>
 <body>
 
 <!-- Navbar -->
 <nav class="navbar">
   <a class="nav-logo" href="https://sipsip.ai" target="_blank" rel="noopener noreferrer">
-    <span class="nav-logo-text">sipsip<em>.ai</em></span>
+    <span class="nav-logo-text">sipsip.ai</span>
   </a>
   <button id="langToggle" class="lang-btn">
     <span id="langText">English</span>
@@ -812,10 +803,18 @@
 </nav>
 
 <!-- Main -->
+<svg id="waves" aria-hidden="true" viewBox="0 0 1440 440" preserveAspectRatio="none">
+  <defs><linearGradient id="hue"><stop stop-color="#ff8b54"/><stop offset=".25" stop-color="#fa94b3"/><stop offset=".56" stop-color="#b294ff"/><stop offset="1" stop-color="#6747f2"/></linearGradient></defs>
+</svg>
 <main class="main">
   <h1 class="page-title" data-i18n="title">AI Video Transcriber</h1>
   <p class="page-sub" data-i18n="subtitle">Automatic transcription, AI summary, and original video download for 30+ platforms</p>
 
+  <section class="tool">
+  <div class="sources">
+    <button id="linkMode" aria-pressed="true"><i class="fas fa-link"></i><span data-i18n="paste">Paste link</span></button>
+    <button id="fileMode" aria-pressed="false"><i class="fas fa-upload"></i><span data-i18n="upload_files_btn">Upload file</span></button>
+  </div>
   <!-- Error -->
   <div id="errorBanner" class="error-banner">
     <i class="fas fa-exclamation-circle" style="margin-top:1px;flex-shrink:0;"></i>
@@ -828,7 +827,7 @@
       <div class="url-wrap">
         <i class="fas fa-link url-icon"></i>
         <input
-          id="videoUrl"
+          id="videoUrl" aria-label="Video URL"
           type="url"
           class="url-input"
           placeholder="Paste YouTube, Tiktok, Bilibili or other platform video URLs..."
@@ -836,14 +835,15 @@
           required
         >
       </div>
-      <button type="submit" id="submitBtn" class="btn-go">
-        <i class="fas fa-bolt"></i>
-        <span data-i18n="start_transcription">Transcribe</span>
-      </button>
+    </div>
+    <div id="trackStatus" role="status" hidden></div>
+    <div class="inline-lang" id="trackRow" hidden>
+      <label for="audioLanguage" class="inline-lang-label" data-i18n="audio_language">Audio language</label>
+      <select id="audioLanguage" class="inline-lang-select"></select>
     </div>
   </form>
 
-  <div class="upload-section" id="uploadSection">
+  <div class="upload-section" id="uploadSection" hidden>
     <div class="upload-zone" id="uploadZone" tabindex="0" role="button" aria-label="Upload files">
       <p class="upload-or" data-i18n="upload_or">or drop your files</p>
       <p class="upload-formats" data-i18n="upload_formats">.mp3 · .mp4 · .wav · .m4a · .webm · .mkv · .ogg · .flac</p>
@@ -937,6 +937,12 @@
       </div>
     </div>
   </div>
+
+      <button type="submit" form="videoForm" id="submitBtn" class="btn-go">
+        <i class="fas fa-bolt"></i>
+        <span data-i18n="start_transcription">Transcribe</span>
+      </button>
+  </section>
 
   <!-- Result panel -->
   <div class="result-panel" id="resultPanel">
@@ -1035,6 +1041,6 @@
   </div>
 </main>
 
-<script src="/static/app.js?v=20261011"></script>
+<script defer src="/static/app.js"></script>
 </body>
 </html>

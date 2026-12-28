@@ -9,6 +9,8 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit, parse_qs
 from typing import Optional
 import aiofiles
 import uuid
@@ -16,7 +18,7 @@ import json
 import re
 import openai
 
-from video_processor import VideoProcessor
+from video_processor import VideoProcessor, LANGUAGE_CODE, audio_tracks
 from transcriber import Transcriber
 from summarizer import Summarizer
 from translator import Translator
@@ -94,7 +96,7 @@ TEMP_DIR.mkdir(exist_ok=True)
 
 # 初始化处理器
 video_processor = VideoProcessor()
-transcriber = Transcriber()
+transcriber = Transcriber(os.getenv("WHISPER_MODEL_SIZE") or "base")
 summarizer = Summarizer()
 translator = Translator()
 
@@ -116,8 +118,10 @@ def save_tasks(tasks_data):
     """保存任务状态"""
     try:
         with tasks_lock:
-            with open(TASKS_FILE, 'w', encoding='utf-8') as f:
+            pending = TASKS_FILE.with_suffix(".tmp")
+            with open(pending, 'w', encoding='utf-8') as f:
                 json.dump(tasks_data, f, ensure_ascii=False, indent=2)
+            pending.replace(TASKS_FILE)
     except Exception as e:
         logger.error(f"保存任务状态失败: {e}")
 
@@ -176,12 +180,15 @@ sse_connections = {}
 SUPERSEDED_MESSAGE = "已被同一链接的新任务（不同模型或摘要语言）取代"
 
 
-def task_settings(summary_language: str, model_base_url: str, model_id: str) -> dict:
+def task_settings(summary_language: str, model_base_url: str, model_id: str,
+                  want_video: bool = True, audio_language: str = "") -> dict:
     """决定处理结果的设置；同一链接只有这些都相同时才复用正在跑的任务。"""
     return {
         "summary_language": (summary_language or "").strip(),
         "model_base_url": (model_base_url or "").strip().rstrip("/"),
         "model_id": (model_id or "").strip(),
+        "download_video": want_video,
+        "audio_language": audio_language,
     }
 
 
@@ -518,7 +525,10 @@ async def list_models(
     api_key:  str = Form(default=""),
 ):
     """Proxy: fetch model list from any OpenAI-compatible API."""
-    effective_key = api_key or os.getenv("OPENAI_API_KEY", "")
+    # A request-supplied endpoint must use credentials supplied with that request.
+    if base_url and not api_key.strip():
+        raise HTTPException(status_code=400, detail="Provide an API key for a custom endpoint")
+    effective_key = api_key.strip() or os.getenv("OPENAI_API_KEY", "")
     effective_url = base_url.rstrip("/") or os.getenv("OPENAI_BASE_URL") or None
 
     if not effective_key:
@@ -616,6 +626,37 @@ async def _enqueue_upload_job(
     return {"task_id": task_id, "message": "任务已创建，正在处理中..."}
 
 
+def youtube_video_url(value):
+    parsed = urlsplit(value)
+    parts = parsed.path.strip("/").split("/")
+    key = ""
+    if parsed.scheme in ("http", "https"):
+        if parsed.hostname == "youtu.be" and len(parts) == 1:
+            key = parts[0]
+        elif parsed.hostname in ("youtube.com", "www.youtube.com", "m.youtube.com",
+                                 "music.youtube.com", "www.youtube-nocookie.com"):
+            if parts == ["watch"]:
+                key = parse_qs(parsed.query).get("v", [""])[0]
+            elif len(parts) == 2 and parts[0] in ("shorts", "embed", "live"):
+                key = parts[1]
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", key):
+        raise ValueError("Expected a single YouTube video")
+    return "https://www.youtube.com/watch?v=" + key
+
+
+@app.post("/api/audio-tracks")
+async def list_tracks(url: str = Form(...)):
+    try:
+        link = youtube_video_url(url.strip())
+    except ValueError:
+        raise HTTPException(400, "Expected a YouTube video link")
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(audio_tracks, link), timeout=35)
+    except Exception as exc:
+        logger.warning("Audio language lookup failed: %s", exc)
+        raise HTTPException(502, "Could not load audio tracks")
+
+
 @app.post("/api/process-video")
 async def process_video(
     url: str = Form(default=""),
@@ -624,6 +665,7 @@ async def process_video(
     model_base_url: str = Form(default=""),
     model_id: str = Form(default=""),
     download_video: str = Form(default="1"),
+    audio_language: str = Form(default=""),
     file: Optional[UploadFile] = File(None),
 ):
     """
@@ -645,9 +687,16 @@ async def process_video(
             )
 
         url = stripped
+        if audio_language:
+            if not LANGUAGE_CODE.fullmatch(audio_language):
+                raise HTTPException(400, "Invalid audio language")
+            try:
+                url = youtube_video_url(url)
+            except ValueError:
+                raise HTTPException(400, "Audio selection requires a YouTube video")
 
         # 同一链接正在处理：设置相同则复用，换了模型或摘要语言则取消旧任务重新开始
-        settings = task_settings(summary_language, model_base_url, model_id)
+        settings = task_settings(summary_language, model_base_url, model_id, want_video, audio_language)
         running_id = find_running_task(url)
         if running_id:
             if tasks[running_id].get("settings") == settings:
@@ -677,7 +726,7 @@ async def process_video(
         # 创建并跟踪异步任务
         task = asyncio.create_task(
             process_video_task(
-                task_id, url, summary_language, api_key, model_base_url, model_id, want_video
+                task_id, url, summary_language, api_key, model_base_url, model_id, want_video, audio_language
             )
         )
         active_tasks[task_id] = task
@@ -698,17 +747,21 @@ async def process_video_task(
     model_base_url: str = "",
     model_id: str = "",
     want_video: bool = True,
+    audio_language: str = "",
 ):
     """
     异步处理视频任务
     """
     media_task = None
+    scratch = None
     try:
+        scratch = TemporaryDirectory(dir=TEMP_DIR, prefix="work_", ignore_cleanup_errors=True)
+        work = Path(scratch.name)
         # ── 阶段一：优先尝试获取平台字幕（快速路径） ──────────────────────
         tasks[task_id].update({
             "status": "processing",
             "progress": 10,
-            "message": "正在检测视频字幕..."
+            "message": f"正在加载音轨（{audio_language}）..." if audio_language else "正在检测视频字幕..."
         })
         save_tasks(tasks)
         await broadcast_task_update(task_id, tasks[task_id])
@@ -722,6 +775,7 @@ async def process_video_task(
                     TEMP_DIR,
                     f"video_{task_id.replace('-', '')[:12]}",
                     VIDEO_MAX_HEIGHT,
+                    audio_language,
                 )
             )
 
@@ -737,7 +791,11 @@ async def process_video_task(
         else:
             request_summarizer = summarizer  # 全局实例（使用环境变量）
 
-        subtitle_text, sub_title, sub_lang = await video_processor.fetch_subtitles(url, TEMP_DIR)
+        # Translated captions may differ from the selected dubbed performance.
+        if audio_language:
+            subtitle_text = sub_title = sub_lang = None
+        else:
+            subtitle_text, sub_title, sub_lang = await video_processor.fetch_subtitles(url, work)
 
         if subtitle_text:
             # ── 快速路径：有字幕，跳过音频下载和 Whisper ──────────────────
@@ -756,7 +814,7 @@ async def process_video_task(
             # ── 慢速路径：无字幕，下载音频 → Whisper 转录 ─────────────────
             tasks[task_id].update({
                 "progress": 15,
-                "message": "未找到字幕，正在下载视频音频..."
+                "message": f"正在下载音轨（{audio_language}）..." if audio_language else "未找到字幕，正在下载视频音频..."
             })
             save_tasks(tasks)
             await broadcast_task_update(task_id, tasks[task_id])
@@ -770,7 +828,7 @@ async def process_video_task(
                 if video_path:
                     try:
                         audio_path = await video_processor.normalize_local_media_to_m4a(
-                            Path(video_path), TEMP_DIR
+                            Path(video_path), work
                         )
                         video_title = media_title or sub_title or "unknown"
                         logger.info("复用原视频抽取音轨，跳过独立音频下载")
@@ -780,7 +838,7 @@ async def process_video_task(
 
             if audio_path is None:
                 audio_path, video_title = await video_processor.download_and_convert(
-                    url, TEMP_DIR, prefetched_title=sub_title or None
+                    url, work, prefetched_title=sub_title or None, audio_language=audio_language
                 )
 
             tasks[task_id].update({
@@ -842,6 +900,10 @@ async def process_video_task(
         })
         save_tasks(tasks)
         await broadcast_task_update(task_id, tasks[task_id])
+    finally:
+        if scratch:
+            scratch.cleanup()
+
 
 @app.post("/api/process-upload")
 async def process_upload(
@@ -869,6 +931,7 @@ async def process_upload_task(
     model_id: str = "",
 ):
     source_ref = f"upload:{original_name}"
+    scratch = None
     try:
         if api_key:
             effective_url = model_base_url.rstrip("/") or None
@@ -904,7 +967,8 @@ async def process_upload_task(
             save_tasks(tasks)
             await broadcast_task_update(task_id, tasks[task_id])
 
-            audio_path = await video_processor.normalize_local_media_to_m4a(saved_path, TEMP_DIR)
+            scratch = TemporaryDirectory(dir=TEMP_DIR, prefix="work_", ignore_cleanup_errors=True)
+            audio_path = await video_processor.normalize_local_media_to_m4a(saved_path, Path(scratch.name))
 
             tasks[task_id].update({
                 "progress": 35,
@@ -951,6 +1015,9 @@ async def process_upload_task(
         })
         save_tasks(tasks)
         await broadcast_task_update(task_id, tasks[task_id])
+    finally:
+        if scratch:
+            scratch.cleanup()
 
 
 @app.get("/api/task-status/{task_id}")
@@ -1100,6 +1167,8 @@ async def delete_task(task_id: str):
     
     # 删除任务记录
     del tasks[task_id]
+    save_tasks(tasks)
+    await broadcast_task_update(task_id, {"status": "error", "error": "任务已删除"})
     return {"message": "任务已取消并删除"}
 
 @app.get("/api/tasks/active")

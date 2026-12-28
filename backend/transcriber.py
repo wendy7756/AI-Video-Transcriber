@@ -1,4 +1,6 @@
 import os
+import threading
+from contextvars import ContextVar
 import re
 from faster_whisper import WhisperModel
 import logging
@@ -18,7 +20,16 @@ class Transcriber:
         """
         self.model_size = model_size
         self.model = None
-        self.last_detected_language = None
+        self._model_lock = threading.Lock()
+        self._language = ContextVar("transcript_language", default=None)
+
+    @property
+    def last_detected_language(self):
+        return self._language.get()
+
+    @last_detected_language.setter
+    def last_detected_language(self, value):
+        self._language.set(value)
         
     def _load_model(self):
         """延迟加载模型"""
@@ -47,32 +58,34 @@ class Transcriber:
             if not os.path.exists(audio_path):
                 raise Exception(f"音频文件不存在: {audio_path}")
             
-            # 加载模型
-            self._load_model()
             
             logger.info(f"开始转录音频: {audio_path}")
             
             # 直接调用会阻塞事件循环；放入线程避免阻塞
             import asyncio
             def _do_transcribe():
-                return self.model.transcribe(
-                    audio_path,
-                    language=language,
-                    beam_size=5,
-                    best_of=5,
-                    temperature=[0.0, 0.2, 0.4],  # 使用温度递增策略
-                    # 更稳健：开启VAD与阈值，降低静音/噪音导致的重复
-                    vad_filter=True,
-                    vad_parameters={
-                        "min_silence_duration_ms": 900,  # 静音检测时长
-                        "speech_pad_ms": 300  # 语音填充
-                    },
-                    no_speech_threshold=0.7,  # 无语音阈值
-                    compression_ratio_threshold=2.3,  # 压缩比阈值，检测重复
-                    log_prob_threshold=-1.0,  # 日志概率阈值
-                    # 避免错误累积导致的连环重复
-                    condition_on_previous_text=False
-                )
+                # Loading and iterating the lazy generator both perform blocking work.
+                with self._model_lock:
+                    self._load_model()
+                    segments, info = self.model.transcribe(
+                        audio_path,
+                        language=language,
+                        beam_size=5,
+                        best_of=5,
+                        temperature=[0.0, 0.2, 0.4],  # 使用温度递增策略
+                        # 更稳健：开启VAD与阈值，降低静音/噪音导致的重复
+                        vad_filter=True,
+                        vad_parameters={
+                            "min_silence_duration_ms": 900,  # 静音检测时长
+                            "speech_pad_ms": 300  # 语音填充
+                        },
+                        no_speech_threshold=0.7,  # 无语音阈值
+                        compression_ratio_threshold=2.3,  # 压缩比阈值，检测重复
+                        log_prob_threshold=-1.0,  # 日志概率阈值
+                        # 避免错误累积导致的连环重复
+                        condition_on_previous_text=False
+                    )
+                    return list(segments), info
             segments, info = await asyncio.to_thread(_do_transcribe)
             
             detected_language = info.language

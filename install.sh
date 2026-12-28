@@ -8,8 +8,8 @@ echo "=========================="
 # 检查Python版本
 echo "检查Python环境..."
 python_version=$(python3 --version 2>&1 | cut -d' ' -f2)
-if [[ -z "$python_version" ]]; then
-    echo "❌ 未找到Python3，请先安装Python 3.8或更高版本"
+if ! python3 -c "import sys; sys.exit(sys.version_info < (3, 11))"; then
+    echo "❌ 未找到Python3，请先安装Python 3.11或更高版本"
     exit 1
 fi
 echo "✅ Python版本: $python_version"
@@ -24,13 +24,17 @@ echo "✅ pip已安装"
 # 安装Python依赖
 echo ""
 echo "安装Python依赖..."
-pip3 install -r requirements.txt
+python3 -m pip install -r requirements.txt
 
 if [ $? -eq 0 ]; then
     echo "✅ Python依赖安装完成"
 else
     echo "❌ Python依赖安装失败"
     exit 1
+fi
+
+if ! command -v deno >/dev/null; then
+    echo "⚠️  YouTube 完整支持需要 Deno 2.x，安装说明 https://deno.com/"
 fi
 
 # 检查FFmpeg

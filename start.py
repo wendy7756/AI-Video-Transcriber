@@ -64,10 +64,6 @@ def setup_environment():
     
     print("✅ 已设置OpenAI API Key")
     
-    if not os.getenv("OPENAI_BASE_URL"):
-        os.environ["OPENAI_BASE_URL"] = "https://oneapi.basevec.com/v1"
-        print("✅ 已设置OpenAI Base URL")
-    
     # 设置其他默认配置
     if not os.getenv("WHISPER_MODEL_SIZE"):
         os.environ["WHISPER_MODEL_SIZE"] = "base"

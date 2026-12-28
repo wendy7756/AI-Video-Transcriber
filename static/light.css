@@ -1,0 +1,68 @@
+[hidden], .result-panel:not(:has(.show)) { display: none !important; }
+.navbar { max-width:1200px; margin:auto; padding:24px 36px; border:0; }
+.nav-logo-text { font-size:22px; letter-spacing:-1px; font-weight:750; }
+.lang-btn { background:white; font-size:14px; padding:8px 16px; color:var(--text); }
+.main { max-width:746px; padding-top:clamp(35px,8vh,100px); }
+.page-title { font-size:clamp(38px,5.5vw,73px); font-weight:680; letter-spacing:-.055em; line-height:1.12; }
+.page-title em { font:italic 1.07em Georgia,serif; color:var(--accent); letter-spacing:-.062em; }
+:lang(zh-CN) .page-title em { font:inherit; }
+.page-sub { font-size:17px; margin:16px auto 32px; text-wrap:balance; }
+#waves { position:absolute; left:0; width:100%; height:385px; top:calc(8vh + 210px); pointer-events:none; }
+.tool,.result-panel { background:white; border:1px solid var(--border); border-radius:26px; box-shadow:0 22px 65px #39247710,0 3px 8px #44275b06; }
+.tool { padding:25px 28px 27px; }
+.sources { display:flex; gap:28px; border-bottom:1px solid var(--border); margin-bottom:22px; }
+.sources button { display:flex; align-items:center; gap:9px; color:var(--text-muted); line-height:1.4; font-size:15px; font-weight:600; cursor:pointer; background:none; border:none; border-bottom:2px solid transparent; padding:0 1px 15px; }
+.sources button[aria-pressed=true],.sources button:hover { color:var(--accent); border-color:currentColor; }
+button,input,select { font-family:inherit; }
+.url-wrap { min-width:0; }
+.url-wrap .url-icon { left:18px; font-size:17px; }
+.url-input { padding:19px 15px 19px 46px; font-size:16px; background:#f8f7ff; border-color:#ded8f6; border-radius:14px; }
+.input-row { margin:0; }
+.settings-row { margin:22px 0; flex-wrap:wrap; }
+.settings-row-left { gap:22px; }
+.settings-toggle { color:var(--accent); font-weight:550; }
+.switch-wrap input:checked + .switch-track { background:var(--accent); }
+.switch-wrap input:checked + .switch-track .switch-dot { background:white; box-shadow:none; }
+.inline-lang-select { background-color:white; font-weight:550; padding-block:8px; border-radius:10px; min-width:0; }
+#trackRow,#trackStatus { margin-top:16px; font-size:13px; color:var(--text-muted); }
+#trackRow select { flex:1; }
+.btn-go { width:100%; min-height:54px; justify-content:center; border-radius:14px; font-size:16px; flex-direction:row-reverse; box-shadow:none; }
+.btn-go:hover { filter:brightness(.94); }
+.settings-body.open { max-height:600px; margin:0 0 20px; }
+.upload-zone { background:#f8f7ff; border-color:#b9acee; overflow-wrap:anywhere; }
+.upload-zone .upload-or { font-size:16px; color:var(--text); font-weight:600; }
+.btn-upload-pill { color:var(--accent); }
+.result-panel { margin-top:26px; border-radius:20px; }
+.tab-bar { flex-wrap:wrap; }
+.tab-pane { overflow-wrap:anywhere; }
+.footer { border:0; margin:0; padding:24px 0; font-size:13px; text-wrap:balance; }
+.footer a { color:var(--accent)!important; }
+.fas { display:inline-block; width:1.15em; height:1.15em; background:currentColor; mask:var(--icon) center/contain no-repeat; vertical-align:middle; }
+.fa-spin { animation:spin .8s linear infinite; }
+@media(max-width:680px) {
+  .navbar { padding:18px 20px; }
+  .main { padding:40px 14px; }
+  .page-title { font-size:clamp(30px,9.2vw,55px); }
+  .page-sub { font-size:15px; margin:14px auto 24px; }
+  .tool { padding:20px 16px; border-radius:21px; }
+  .settings-row-left { display:contents; }
+  .settings-row { gap:17px 6px; margin:18px 0; }
+  .inline-lang { width:100%; justify-content:space-between; }
+  .inline-lang-select { max-width:63%; }
+  .sources { gap:20px; }
+  .sources button { font-size:14px; }
+  .settings-grid { grid-template-columns:1fr; }
+  .settings-grid .span2 { grid-column:1; }
+  #waves { height:310px; top:190px; }
+}
+.fa-link { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M9 15l6-6m-6-3 2-2a6 6 0 0 1 9 9l-2 2M6 9l-2 2a6 6 0 1 0 9 9l2-2' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-upload { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-bolt { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M3 12h17m-7-7 7 7-7 7' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-chevron-down { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M4 8l8 8 8-8' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-sliders-h { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M3 7h6m4 0h8M3 17h12m4 0h2M9 4v6m8 4v6' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-sync-alt { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M21 10a9 9 0 1 0-2 8M21 4v6h-6' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-circle-down { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 3v13m-6-6 6 6 6-6M4 20h16' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-film { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M3 4h18v16H3zM10 9l5 3-5 3z' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-exclamation-circle { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 5v9m0 4v1' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-spinner { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M21 10a9 9 0 1 0-2 8M21 4v6h-6' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.fa-volume-xmark { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 5v9m0 4v1' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }

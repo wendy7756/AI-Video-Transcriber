@@ -647,6 +647,7 @@ docker pull hello-world              # Docker Hub
 ## 同一开发者的其他项目
 
 - **[YouTube to MP3](https://github.com/Clara-Vale-Studio/youtube-to-mp3)** 是一款开源工具，可以将 YouTube 视频或本地音视频文件转为 MP3。遇到多语言视频，还能选择原声或配音。
+- **[YouTube to MP4](https://github.com/Clara-Vale-Studio/youtube-to-mp4)** 将 YouTube 视频或本地视频转为 MP4，最高支持 1080p。多语言视频还可以选择原声或配音。
 - 要录视频的话，可以用这个 [最好用的免费提词器](https://teleprompter.works)：直接在浏览器使用或者下载[app版本](https://apps.apple.com/app/teleprompter-scrolling-scripts/id6767148844)获得更好的使用体验。
 - 想在 Pinterest 上获得增长的话，可以用 [GetPinFast](https://getpin.fast)，帮产品拿到更多流量和转化。
 

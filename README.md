@@ -655,6 +655,7 @@ The full product goes further:
 ## More from the same developer
 
 - **[YouTube to MP3](https://github.com/Clara-Vale-Studio/youtube-to-mp3)** is an open-source tool that converts YouTube videos or local media files to MP3. For multilingual videos, choose the audio track you want before downloading.
+- **[YouTube to MP4](https://github.com/Clara-Vale-Studio/youtube-to-mp4)** Convert a YouTube link or local video to MP4. Choose a resolution up to 1080p and select an audio track on multilingual videos.
 - Recording a video? Try the [best free teleprompter](https://teleprompter.works) — use the browser version or download the [app version]((https://apps.apple.com/app/teleprompter-scrolling-scripts/id6767148844))for a better experience.
 - Growing a product on Pinterest? [GetPinFast](https://getpin.fast) is a Pinterest growth tool for more traffic and conversions.
 - Writing through your thoughts? [3 Pages Daily](https://3pagesdaily.com) helps you remember the past, make sense of the present, and shape what comes next.

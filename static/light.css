@@ -28,7 +28,7 @@ button,input,select { font-family:inherit; }
 #trackRow select { flex:1; }
 .btn-go { width:100%; min-height:54px; justify-content:center; border-radius:14px; font-size:16px; flex-direction:row-reverse; box-shadow:none; }
 .btn-go:hover { filter:brightness(.94); }
-.settings-body.open { max-height:600px; margin:0 0 20px; }
+.settings-body.open { margin:0 0 20px; }
 .upload-zone { background:#f8f7ff; border-color:#b9acee; overflow-wrap:anywhere; }
 .upload-zone .upload-or { font-size:16px; color:var(--text); font-weight:600; }
 .btn-upload-pill { color:var(--accent); }
@@ -66,3 +66,19 @@ button,input,select { font-family:inherit; }
 .fa-exclamation-circle { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 5v9m0 4v1' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
 .fa-spinner { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M21 10a9 9 0 1 0-2 8M21 4v6h-6' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
 .fa-volume-xmark { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 5v9m0 4v1' stroke='black' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.settings-card { border-radius:16px; background:#fbfaff; padding:19px; }
+.settings-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+.settings-card .s-label { font-weight:550; line-height:1.4; font-family:inherit; font-size:13px; text-transform:none; letter-spacing:0; color:var(--text); margin-bottom:7px; }
+#modelFields:not([hidden]) { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:12px; }
+.settings-card :is(.s-input,.s-select,.btn-fetch) { background-color:white; border-radius:10px; min-height:41px; font-size:14px; }
+.settings-card .btn-fetch { color:var(--accent); font-weight:550; }
+.model-actions { display:flex; align-items:center; gap:12px; }
+#testModel { background:#efebff; border-color:#ded6ff; }
+#modelNote,.fetch-status { font:inherit; font-size:13px; color:var(--text-muted); margin:0; overflow-wrap:anywhere; }
+@media(max-width:560px) {
+  .settings-card { padding:14px; }
+  #modelFields:not([hidden]) { grid-template-columns:minmax(0,1fr); }
+  .model-actions { flex-wrap:wrap; gap:7px; }
+  .fetch-status:empty { display:none; }
+  .settings-card :is(.s-input,.s-select) { font-size:16px; }
+}

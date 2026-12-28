@@ -20,7 +20,7 @@
 - 🤖 **AI 文本优化**：自动错别字修正、句子完整化和智能分段
 - 🌍 **多语言摘要**：支持 11 种语言的智能摘要生成
 - ⚙️ **条件式翻译**：当所选摘要语言与转录语言不一致时，自动生成翻译
-- 🔧 **自定义 AI 模型**：在页面中直接配置任意 OpenAI 兼容接口（OpenAI、OpenRouter、本地 LLM 等）—— 输入 API 地址和 Key，点击 **Fetch** 自动获取可用模型并选择
+- 🔧 **本地与云端模型** — 支持 Ollama、LM Studio、vLLM 和兼容 OpenAI 的服务，可获取模型列表并测试连接。
 - 📡 **实时进度**：通过 SSE 推送实时状态，并用徽章标明本次走的是字幕模式还是 Whisper 模式
 - 📱 **移动适配**：响应式布局，深色界面
 
@@ -46,7 +46,7 @@
 - Python 3.11+
 - [Deno 2.x](https://deno.com/) (YouTube)
 - FFmpeg（链接音频提取、原视频合流、本地上传转码均需）
-- 任意 OpenAI 兼容服务商的 API Key（OpenAI、OpenRouter 等）—— 可直接在页面 UI 中配置，无需服务器环境变量
+- 如需文稿优化、翻译和摘要，可使用本地对话模型或云端 API Key。
 
 ### 安装方法
 
@@ -161,9 +161,22 @@ python3 start.py --prod
 
 **3.（可选）配置 AI 模型** —— 点击 **AI Settings** 展开面板
 
-- 填写 **API Base URL**（如 `https://openrouter.ai/api/v1`）和 **API Key**
-- 点击 **Fetch** 自动拉取该服务商的可用模型列表，然后选择；留空则使用服务器默认模型
-- 凭据保存在浏览器 `localStorage` 中，只会发往你自己指定的服务商
+- 先在运行转录服务的电脑上启动 **Ollama**、**LM Studio** 或 **vLLM**，再在 **AI 设置** 选择对应服务。默认端口分别为 11434、1234 和 8001。启动 vLLM 时可用 `--port 8001` 避开本项目的 8000 端口。
+- 从列表选择已下载的对话模型，或手动输入完整模型 ID。**测试连接**只发送一条固定短提示，不包含文稿。本地服务开启鉴权时才需填写密钥。也可选 OpenAI、OpenRouter 或自定义服务并填写密钥。
+- 浏览器记住模型与地址。密钥保存在当前标签页的会话存储中，使用时通过转录后端发往所选服务。
+
+#### 快速使用本地模型
+
+启动 Ollama 后可运行以下示例。模型可换成已部署且支持 OpenAI 兼容 Chat Completions 的 DeepSeek、GPT-OSS、Kimi 等对话模型，填写服务返回的实际 ID。
+
+```bash
+ollama pull qwen2.5:7b
+venv/bin/python transcribe.py notes.txt --provider ollama --model qwen2.5:7b -l zh
+```
+
+网页服务端、CLI 和 MCP 可在进程环境中设置 `LLM_PROVIDER=ollama` 和 `OPENAI_MODEL=qwen2.5:7b`。使用预设时请清空旧的 `OPENAI_BASE_URL`。MCP 可通过 `model` 为单次调用指定模型。Compose 会将本机地址映射到 `host.docker.internal`，需确保容器能访问宿主机服务。使用可信内网服务时，在服务端 `OPENAI_BASE_URL` 填写私网 IP、端口和 /v1 路径，网页选择服务器默认配置。
+
+语音识别仍由 Whisper 负责。本地大模型负责文稿优化、翻译和摘要。连接失败时任务会报错，不会自动切换到云端。离线使用需选择本地文件、提前下载模型，并确认推理服务本身未启用云端转发。小模型可能遗漏或虚构细节，重要信息请核对原文。
 
 **4. 开始处理** —— 点击 **Transcribe**。**链接任务**会显示当前模式徽章：
 
@@ -201,6 +214,7 @@ venv/bin/python transcribe.py notes.txt --no-llm          # 无需 API Key
 | 参数 | 含义 |
 |------|------|
 | `-l, --summary-language` | 摘要语言（`en`、`zh`、`es`、`fr`、`de`、`it`、`pt`、`ru`、`ja`、`ko`、`ar`） |
+| `--provider`, `--model` | 服务预设和模型 ID |
 | `--no-llm` | 只输出转录文本，跳过优化/翻译/摘要，无需 API Key |
 | `--no-video` | 不保留原视频 |
 | `--whisper-model` | `tiny` … `large`，默认 `base` |
@@ -322,6 +336,7 @@ Claude Desktop 则把同样的 command 和 args 加到 Claude Desktop 的 MCP �
 | `GET` | `/api/download/{filename}` | 以附件形式下载结果（`.md` 或媒体文件），可选 `?name=` 指定友好文件名 |
 | `GET` | `/api/media/{filename}` | 内联播放媒体，支持 HTTP Range，可拖动进度条 |
 | `DELETE` | `/api/task/{task_id}` | 取消运行中的任务并删除记录 |
+| `POST` | `/api/models/test` | 用固定提示测试连接 (`provider`, `base_url`, `model_id`, `api_key`) |
 | `POST` | `/api/models` | 代理：拉取任意 OpenAI 兼容服务商的模型列表 |
 | `GET` | `/api/tasks/active` | 活跃任务计数（调试用） |
 
@@ -334,9 +349,10 @@ Claude Desktop 则把同样的 command 和 args 加到 Claude Desktop 的 MCP �
 | `file` | file | – | Multipart 上传，优先级高于 `url` |
 | `summary_language` | string | `zh` | 摘要目标语言代码 |
 | `download_video` | string | `1` | 传 `0`/`false`/`no`/`off` 可关闭原视频下载 |
-| `api_key` | string | `""` | 单次请求使用的 API Key，未传则回落到 `OPENAI_API_KEY` |
+| `provider` | string | `""` | `ollama`、`lmstudio`、`vllm`、`openai`、`openrouter`、`custom` |
+| `api_key` | string | `""` | 本地服务可选。显式指定地址时不继承服务端密钥。 |
 | `model_base_url` | string | `""` | 单次请求使用的 OpenAI 兼容地址 |
-| `model_id` | string | `""` | 使用的模型，留空则用服务端默认 |
+| `model_id` | string | `""` | 显式选择本地服务时必填模型 ID |
 
 ```bash
 # 转录链接，同时跳过原视频下载
@@ -411,6 +427,9 @@ AI-Video-Transcriber/
 | 变量名 | 说明 | 默认值 |
 |--------|------|--------|
 | `OPENAI_API_KEY` | API 密钥（服务端默认值） | – |
+| `LLM_PROVIDER` | 预设服务 | – |
+| `OPENAI_MODEL` | 默认模型 ID | – |
+| `LLM_API_KEY` | 本地服务可选密钥 | – |
 | `OPENAI_BASE_URL` | OpenAI 兼容端点 | 服务商默认 |
 | `OPENAI_TRANSLATION_MODEL` | 翻译使用的模型 | `gpt-4o` |
 | `WHISPER_MODEL_SIZE` | Whisper 模型大小 | `base` |
@@ -481,7 +500,7 @@ find temp -type f -mtime +7 ! -name 'tasks.json' -delete
 <details>
 <summary><b>AI 优化功能不可用怎么办？</b></summary>
 
-AI 功能需要任意 OpenAI 兼容服务商的 API Key。可直接在页面 **AI Settings** 面板中填写（无需重启），也可通过 `OPENAI_API_KEY` 设置服务端默认值。没有 Key 时转录仍然可用（Whisper 在本地运行），但优化、翻译和摘要会退化为基础排版。
+Whisper 本地转录无需密钥。优化、翻译和摘要可在 **AI 设置** 选择已下载的对话模型，或配置云端 API Key。
 
 </details>
 
@@ -492,7 +511,7 @@ AI 功能需要任意 OpenAI 兼容服务商的 API Key。可直接在页面 **A
 
 - 是否已激活虚拟环境：`source venv/bin/activate`
 - 依赖是否装在虚拟环境中：`pip install -r requirements.txt`
-- 是否在 **AI Settings** 面板配置了 API Key，或设置了 `OPENAI_API_KEY`
+- 在 **AI 设置** 中测试所选模型的连接，或检查服务端环境变量。
 - 是否已安装 FFmpeg：macOS `brew install ffmpeg` / Debian/Ubuntu `sudo apt install ffmpeg`
 - 8000 端口是否被占用，或改用其他 `PORT`
 

@@ -15,6 +15,14 @@ class EmptyLLMResponse(Exception):
     """HTTP 200 但 message.content 为空（如推理模型把 max_tokens 全花在思考上）。"""
 
 
+def answer_text(content):
+    """Exclude inline reasoning and reject unfinished reasoning-only replies."""
+    text = (content or "").strip()
+    if text.startswith("<think>"):
+        return text.partition("</think>")[2].strip()
+    return text
+
+
 async def complete_text(client, *, model: str, messages: list, max_tokens: int, temperature: float) -> str:
     """调用 chat/completions 并返回非空正文；两次都为空时抛出 EmptyLLMResponse。
 
@@ -35,7 +43,7 @@ async def complete_text(client, *, model: str, messages: list, max_tokens: int, 
             temperature=temperature,
         )
         choice = response.choices[0]
-        content = (choice.message.content or "").strip()
+        content = answer_text(choice.message.content)
         if content:
             return content
 

@@ -3,9 +3,8 @@ import os
 import re
 from typing import Optional
 
-from openai import OpenAI
-
 from llm_client import complete_text
+from model_config import ModelConfig, resolve
 from llm_sanitize import strip_llm_artifacts
 
 logger = logging.getLogger(__name__)
@@ -19,9 +18,12 @@ class Translator:
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         model: Optional[str] = None,
+        *, config: ModelConfig = None,
     ):
-        self.client = None
-        self._translation_model = model or os.getenv("OPENAI_TRANSLATION_MODEL", "gpt-4o")
+        config = config or resolve(base_url=base_url, api_key=api_key, model=model)
+        self.local = config.local
+        self.client = config.client()
+        self._translation_model = config.model or os.getenv("OPENAI_TRANSLATION_MODEL", "gpt-4o")
 
         self.language_map = {
             "zh": "中文（简体）",
@@ -39,27 +41,6 @@ class Translator:
             "hi": "हिन्दी",
         }
 
-        eff_key = (api_key.strip() if isinstance(api_key, str) and api_key.strip() else None) or os.getenv(
-            "OPENAI_API_KEY"
-        )
-        if isinstance(api_key, str) and api_key.strip():
-            eff_base = (base_url or "").strip().rstrip("/") or os.getenv(
-                "OPENAI_BASE_URL", "https://api.openai.com/v1"
-            )
-        else:
-            eff_base = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-
-        if not eff_key:
-            logger.warning("未设置可用的 OpenAI API Key，翻译将不可用")
-            return
-
-        try:
-            self.client = OpenAI(api_key=eff_key, base_url=eff_base)
-            logger.info("Translator OpenAI 客户端初始化成功")
-        except Exception as e:
-            logger.error(f"初始化 OpenAI 客户端失败: {e}")
-            self.client = None
-    
     def _detect_source_language(self, text: str) -> str:
         """检测源文本语言"""
         # 简单的语言检测逻辑
@@ -225,6 +206,8 @@ class Translator:
                 return await self._translate_single_text(text, target_lang_name, source_lang_name)
                 
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"翻译失败: {str(e)}")
             return text
     
@@ -240,11 +223,7 @@ class Translator:
 - 如果遇到Markdown格式，请保持格式不变
 - 只输出译文正文：不要前言、尾注、客套话，不要写「如需调整请告诉我」等任何元话语。"""
 
-        user_prompt = f"""请将以下{source_lang_name}文本翻译为{target_lang_name}：
-
-{text}
-
-只返回翻译结果，不要添加任何说明。"""
+        user_prompt = text
 
         try:
             content = await complete_text(
@@ -260,6 +239,8 @@ class Translator:
 
             return strip_llm_artifacts(content)
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"单文本翻译失败: {e}")
             return text
     
@@ -285,11 +266,7 @@ class Translator:
 - 保持与前后文的连贯性
 - 只输出译文正文，不要尾注或元话语。"""
 
-            user_prompt = f"""请将以下{source_lang_name}文本翻译为{target_lang_name}：
-
-{chunk}
-
-只返回翻译结果。"""
+            user_prompt = chunk
 
             try:
                 content = await complete_text(
@@ -306,6 +283,8 @@ class Translator:
                 translated_chunk = content
                 translated_chunks.append(strip_llm_artifacts(translated_chunk))
             except Exception as e:
+                if self.local:
+                    raise
                 logger.error(f"翻译第 {i+1} 块失败: {e}")
                 # 失败时保留原文
                 translated_chunks.append(chunk)

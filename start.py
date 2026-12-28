@@ -56,20 +56,11 @@ def check_ffmpeg():
 
 def setup_environment():
     """设置环境变量"""
-    # 设置OpenAI配置
-    if not os.getenv("OPENAI_API_KEY"):
-        print("⚠️  警告: 未设置OPENAI_API_KEY环境变量")
-        print("请设置环境变量: export OPENAI_API_KEY=your_api_key_here")
-        return False
-    
-    print("✅ 已设置OpenAI API Key")
-    
-    # 设置其他默认配置
-    if not os.getenv("WHISPER_MODEL_SIZE"):
-        os.environ["WHISPER_MODEL_SIZE"] = "base"
-    
-    print("🔑 OpenAI API已配置，摘要功能可用")
-    return True
+    provider = os.getenv("LLM_PROVIDER") or "server default"
+    print(f"AI provider: {provider}")
+    if not os.getenv("OPENAI_API_KEY") and provider == "server default":
+        print("可在 AI 设置中选择本地模型。Whisper 转录无需 API Key。")
+
 
 def main():
     """主函数"""

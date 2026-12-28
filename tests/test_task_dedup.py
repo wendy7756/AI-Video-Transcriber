@@ -220,5 +220,30 @@ class FrontendCacheTests(unittest.TestCase):
                 self.assertEqual(client.get(path).headers.get("cache-control"), "no-cache", path)
 
 
+class LocalModelApiTests(unittest.TestCase):
+    def test_discovery_and_probe(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with TestClient(main.app) as client, patch.object(main.ModelConfig, "client") as factory:
+            sdk = factory.return_value.__enter__.return_value
+            sdk.models.list.return_value.data = [SimpleNamespace(id=x) for x in ("a:cloud", "b")]
+            data = {"provider": "ollama"}
+            self.assertEqual(client.post("/api/models", data=data).json()["data"], [{"id":"b","name":"b"}])
+            data["model_id"] = "b"
+            chat = sdk.chat.completions.create
+            chat.return_value.choices[0].message.content = "OK"
+            self.assertTrue(client.post("/api/models/test", data=data).json()["ok"])
+            self.assertEqual(chat.call_args.kwargs["messages"], [{"role":"user","content":"Reply with OK only."}])
+            chat.side_effect = RuntimeError("secret")
+            response = client.post("/api/models/test", data=data)
+            self.assertEqual(response.status_code, 502)
+            self.assertNotIn("secret", response.text)
+
+    def test_reject_cross_origin(self):
+        with TestClient(main.app) as client:
+            response = client.post("/api/models", headers={"Origin": "https://example.org"})
+            self.assertEqual(response.status_code, 403)
+
+
 if __name__ == "__main__":
     unittest.main()

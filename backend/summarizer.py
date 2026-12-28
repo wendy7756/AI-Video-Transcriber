@@ -1,9 +1,8 @@
-import os
-import openai
 import logging
 from typing import Optional
 
 from llm_client import complete_text
+from model_config import ModelConfig, resolve
 from llm_sanitize import strip_llm_artifacts
 
 logger = logging.getLogger(__name__)
@@ -11,34 +10,19 @@ logger = logging.getLogger(__name__)
 class Summarizer:
     """文本总结器，使用OpenAI API生成多语言摘要"""
     
-    def __init__(self, api_key: str = None, base_url: str = None, model: str = None):
+    def __init__(self, api_key: str = None, base_url: str = None, model: str = None, *, config: ModelConfig = None):
         """
         初始化总结器。
 
         优先级：参数 > 环境变量。
         model 指定时会同时作为 fast_model 和 advanced_model 使用。
         """
-        effective_key = api_key or os.getenv("OPENAI_API_KEY")
-        effective_url = base_url or os.getenv("OPENAI_BASE_URL")
+        config = config or resolve(base_url=base_url, api_key=api_key, model=model)
+        self.local = config.local
+        self.client = config.client()
+        self.fast_model = config.model or "gpt-3.5-turbo"
+        self.advanced_model = config.model or "gpt-4o"
 
-        if not effective_key:
-            logger.warning("未设置OPENAI_API_KEY环境变量，将无法使用摘要功能")
-
-        if effective_key:
-            kwargs = {"api_key": effective_key}
-            if effective_url:
-                kwargs["base_url"] = effective_url
-                logger.info(f"OpenAI客户端已初始化，base_url={effective_url}")
-            else:
-                logger.info("OpenAI客户端已初始化，使用默认端点")
-            self.client = openai.OpenAI(**kwargs)
-        else:
-            self.client = None
-
-        # 允许前端指定模型，覆盖硬编码的 gpt-3.5-turbo / gpt-4o
-        self.fast_model     = model or "gpt-3.5-turbo"
-        self.advanced_model = model or "gpt-4o"
-        
         # 支持的语言映射
         self.language_map = {
             "en": "English",
@@ -89,6 +73,8 @@ class Summarizer:
             return optimized
 
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"优化转录文本失败: {str(e)}")
             logger.info("返回原始转录文本")
             return raw_transcript
@@ -244,6 +230,8 @@ class Summarizer:
                 optimized_chunks.append(optimized_chunk)
                 
             except Exception as e:
+                if self.local:
+                    raise
                 logger.error(f"优化第 {i+1} 块失败: {e}")
                 # 失败时使用基本清理
                 cleaned_chunk = self._basic_transcript_cleanup(chunk)
@@ -334,6 +322,8 @@ class Summarizer:
             enforced = self._enforce_paragraph_max_chars(optimized_text.strip(), max_chars=400)
             return self._ensure_markdown_paragraphs(enforced)
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"单块文本优化失败: {e}")
             return self._apply_basic_formatting(chunk_text)
 
@@ -493,6 +483,8 @@ class Summarizer:
                 oc = re.sub(r"^\[(上文续|Context continued)：?:?.*?\]\s*", "", oc, flags=re.S)
                 optimized.append(oc)
             except Exception as e:
+                if self.local:
+                    raise
                 logger.warning(f"第 {i+1} 块优化失败，使用基础格式化: {e}")
                 optimized.append(self._apply_basic_formatting(c))
 
@@ -821,6 +813,8 @@ class Summarizer:
             return validated_text
             
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"最终段落整理失败: {e}")
             # 失败时使用基础分段处理
             return self._basic_paragraph_fallback(text)
@@ -862,6 +856,8 @@ class Summarizer:
             return '\n\n'.join(organized_chunks)
             
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"长文本段落整理失败: {e}")
             return self._basic_paragraph_fallback(text)
 
@@ -1010,6 +1006,8 @@ Core requirements:
                 return await self._summarize_with_chunks(transcript, target_language, video_title, max_summarize_tokens)
             
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"生成摘要失败: {str(e)}")
             return self._generate_fallback_summary(transcript, target_language, video_title)
 
@@ -1024,8 +1022,8 @@ Core requirements:
         system_prompt = f"""You are an expert editor. Write a concise EXECUTIVE SUMMARY in {language_name} of the following material.
 
 Hard rules:
-- Length: about 180–450 words in {language_name} (use the lower end if the source is short). Never reproduce long verbatim quotes or extended sentence-by-sentence rewrites of the transcript.
-- Content: main thesis, 3–7 key takeaways, important conclusions, and critical facts or numbers only. Tight prose; short bullet lists are OK for takeaways.
+- Use only facts stated in the source. Never add advice or speculate. For a short source, one sentence is enough. For longer material aim for 180–450 words. Never reproduce long verbatim quotes or extended sentence-by-sentence rewrites of the transcript.
+- Content: main thesis, up to 7 key takeaways, important conclusions, and critical facts or numbers only. Tight prose; short bullet lists are OK for takeaways.
 - Do NOT restate the full transcript, do NOT add preamble ("Here is…"), and do NOT add closings such as offers to revise or "let me know if…" / 客套尾注.
 - Markdown: optional `## Key takeaways` then paragraphs; avoid decorative filler headings.
 
@@ -1034,6 +1032,10 @@ Output ONLY the summary body in {language_name}."""
         user_prompt = f"""Summarize the following content in {language_name}. Follow the system rules strictly (brief executive summary, no meta-commentary):
 
 {transcript}"""
+
+        if target_language == "zh":
+            system_prompt = "请用简体中文概括原文。只保留原文明确提到的事实、数字和结论，不添加建议或推测。短文用一句话即可。只输出中文摘要正文。"
+            user_prompt = transcript
 
         logger.info(f"正在生成{language_name}摘要...")
         
@@ -1074,7 +1076,7 @@ Output ONLY the summary body in {language_name}."""
 This is part {i+1} of {len(chunks)} of the full transcript.
 
 Rules:
-- About 80–160 words in {language_name}; bullets OK for key points.
+- Use only facts in this section. Never add advice or speculate. Use at most 160 words in {language_name}.
 - Do not echo the transcript verbatim; capture only new information in this segment.
 - No preamble or meta-closings."""
 
@@ -1100,6 +1102,8 @@ Output content only, no headings like "Summary:"."""
                 chunk_summaries.append(chunk_summary)
                 
             except Exception as e:
+                if self.local:
+                    raise
                 logger.error(f"摘要第 {i+1} 块失败: {e}")
                 # 失败时生成简单摘要
                 simple_summary = f"第{i+1}部分内容概述：" + chunk[:200] + "..."
@@ -1170,7 +1174,7 @@ Output content only, no headings like "Summary:"."""
             system_prompt = f"""You integrate partial summaries into ONE concise executive summary in {language_name}.
 
 Rules:
-- Total length about 280–650 words in {language_name}; remove duplication, do not expand into a transcript-length rewrite.
+- Use only facts in the supplied summaries. Remove repetition. Never add advice or speculate. Limit the result to 650 words.
 - Markdown: paragraphs separated by blank lines; optional `## Key takeaways` only if it adds clarity.
 - No preamble, no meta-closings (e.g. offers to revise or "let me know")."""
 
@@ -1191,6 +1195,8 @@ Rules:
 
             return strip_llm_artifacts(content)
         except Exception as e:
+            if self.local:
+                raise
             logger.error(f"整合摘要失败: {e}")
             # 失败时直接合并
             return combined_summaries

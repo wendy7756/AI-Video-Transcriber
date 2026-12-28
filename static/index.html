@@ -382,12 +382,10 @@
     .switch-wrap input:checked ~ .switch-text { color: var(--text-muted); }
 
     .settings-body {
-      overflow: hidden;
-      max-height: 0;
-      transition: max-height .3s ease, margin-top .3s;
+      display: none;
     }
     .settings-body.open {
-      max-height: 240px;
+      display: block;
       margin-top: 12px;
     }
 
@@ -783,7 +781,6 @@
       .settings-row-left { gap: 12px; }
       .settings-grid { grid-template-columns: 1fr; }
       .settings-grid .span2 { grid-column: 1; }
-      .settings-body.open { max-height: 320px; }
       .media-video { max-height: 260px; }
     }
   </style>
@@ -882,58 +879,59 @@
       </label>
     </div>
 
-    <button class="settings-toggle" id="settingsToggle">
+    <button class="settings-toggle" id="settingsToggle" aria-expanded="false" aria-controls="settingsBody">
       <i class="fas fa-sliders-h" style="font-size:10px;"></i>
       <span data-i18n="ai_settings">AI Settings</span>
       <i class="fas fa-chevron-down arrow"></i>
     </button>
   </div>
 
-  <div class="settings-body" id="settingsBody">
+  <div class="settings-body" id="settingsBody" inert>
     <div class="settings-card">
       <div class="settings-grid">
 
-        <!-- Base URL (full row) -->
         <div class="span2">
-          <label class="s-label" data-i18n="model_base_url">Model API Base URL</label>
-          <input
-            id="modelBaseUrl"
-            class="s-input"
-            type="url"
-            placeholder="https://openrouter.ai/api/v1"
-            data-i18n-placeholder="model_base_url_placeholder"
-            autocomplete="off"
-          >
-        </div>
-
-        <!-- API Key -->
-        <div>
-          <label class="s-label" data-i18n="api_key">API Key</label>
-          <div class="key-row">
-            <input
-              id="apiKeyInput"
-              class="s-input"
-              type="password"
-              placeholder="sk-..."
-              data-i18n-placeholder="api_key_placeholder"
-              autocomplete="new-password"
-            >
-            <button type="button" id="fetchModelsBtn" class="btn-fetch">
-              <i class="fas fa-sync-alt" id="fetchIcon"></i>
-              <span data-i18n="fetch_models">Fetch</span>
-            </button>
-          </div>
-          <div id="fetchStatus" class="fetch-status"></div>
-        </div>
-
-        <!-- Model selector -->
-        <div>
-          <label class="s-label" data-i18n="model_select">Model</label>
-          <select id="modelSelect" class="s-select">
-            <option value="" data-i18n="model_default">— use server default —</option>
+          <label for="provider" class="s-label" data-i18n="provider">Model provider</label>
+          <select id="provider" class="s-select">
+            <option value="" data-i18n="server_default">Server default</option>
+            <optgroup label="Local" id="localGroup">
+              <option value="ollama">Ollama</option>
+              <option value="lmstudio">LM Studio</option>
+              <option value="vllm">vLLM</option>
+            </optgroup>
+            <optgroup label="API">
+              <option value="openai">OpenAI</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="custom" data-i18n="custom">Custom API</option>
+            </optgroup>
           </select>
         </div>
-
+        <div class="span2" id="modelFields" hidden>
+          <div>
+            <label for="modelBaseUrl" class="s-label" data-i18n="model_base_url">Model API Base URL</label>
+            <input id="modelBaseUrl" class="s-input" type="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:11434/v1">
+          </div>
+          <div>
+            <label for="apiKeyInput" class="s-label" id="keyLabel">API Key</label>
+            <input id="apiKeyInput" class="s-input" type="password" autocomplete="new-password">
+          </div>
+          <div class="span2">
+            <label for="modelSelect" class="s-label" data-i18n="model_select">Model</label>
+            <div class="key-row">
+              <input id="modelSelect" list="modelOptions" class="s-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="model_hint">
+              <datalist id="modelOptions"></datalist>
+              <button type="button" id="fetchModelsBtn" class="btn-fetch">
+                <i class="fas fa-sync-alt" id="fetchIcon"></i>
+                <span data-i18n="fetch_models">Fetch</span>
+              </button>
+            </div>
+          </div>
+          <div class="model-actions span2">
+            <button type="button" id="testModel" class="btn-fetch" data-i18n="test_model">Test connection</button>
+            <div id="fetchStatus" class="fetch-status" role="status"></div>
+          </div>
+        </div>
+        <small id="modelNote" class="span2"></small>
       </div>
     </div>
   </div>

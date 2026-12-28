@@ -35,6 +35,7 @@ from pipeline import (  # noqa: E402
     transcribed_speech,
     txt_to_raw_transcript_markdown,
 )
+from model_config import PROVIDERS, ModelConfig, resolve  # noqa: E402
 from summarizer import Summarizer  # noqa: E402
 from transcriber import Transcriber  # noqa: E402
 from translator import Translator  # noqa: E402
@@ -147,8 +148,14 @@ async def run(args) -> dict:
 
     vp = VideoProcessor()
     transcriber = Transcriber(model_size=args.whisper_model)
-    summarizer = Summarizer(api_key=args.api_key, base_url=args.base_url, model=args.model)
-    translator = Translator(api_key=args.api_key, base_url=args.base_url, model=args.model)
+    provider = getattr(args, "provider", None)
+    base_url = args.base_url
+    if args.api_key and not (provider or base_url):
+        provider = os.getenv("LLM_PROVIDER")
+        base_url = os.getenv("OPENAI_BASE_URL")
+    config = ModelConfig() if args.no_llm else resolve(provider, base_url, args.api_key, args.model)
+    summarizer = Summarizer(config=config)
+    translator = Translator(config=config)
 
     is_url = _looks_like_url(args.source)
     extract = _extract_from_url if is_url else _extract_from_file
@@ -246,6 +253,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--video-max-height", type=int,
                    default=int(os.getenv("VIDEO_MAX_HEIGHT", "720")),
                    help="原视频下载清晰度上限，默认 720")
+    p.add_argument("--provider", choices=PROVIDERS, help="LLM provider preset")
     p.add_argument("--api-key", default=None, help="OpenAI 兼容 API Key，默认读 OPENAI_API_KEY")
     p.add_argument("--base-url", default=None, help="OpenAI 兼容地址，默认读 OPENAI_BASE_URL")
     p.add_argument("--model", default=None, help="使用的模型 ID，默认服务端/环境默认值")

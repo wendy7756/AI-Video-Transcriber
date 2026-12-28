@@ -24,6 +24,16 @@ function drawWaves() {
   }
 }
 
+const providers = {
+  ollama: 'http://127.0.0.1:11434/v1',
+  lmstudio: 'http://127.0.0.1:1234/v1',
+  vllm: 'http://127.0.0.1:8001/v1',
+  openai: 'https://api.openai.com/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  custom: ''
+};
+const localProviders = new Set(['ollama', 'lmstudio', 'vllm']);
+
 class VideoTranscriber {
   constructor() {
     this.currentTaskId  = null;
@@ -39,6 +49,15 @@ class VideoTranscriber {
 
     this.i18n = {
       en: {
+        provider: 'Model provider', server_default: 'Server default', custom: 'Custom API',
+        local_group: 'Local', optional_key: 'API key (optional)', model_hint: 'Select or type a model ID',
+        test_model: 'Test connection', testing: 'Waiting for a reply…', connected: 'Connected',
+        local_note: 'Use a downloaded model on the server running this app. No automatic cloud fallback.',
+        server_note: 'Uses the server configuration. Local Whisper transcription works without an API key.',
+        api_note: 'The connection test sends a short prompt to this provider and may incur a charge.',
+        need_model: 'Choose or enter a model ID.', need_key: 'Enter the API key for this provider.',
+        need_url: 'Enter the model server URL.', no_models: 'No models found. Load a model or enter its ID.',
+        check_server: 'Check the server address, port and model ID.',
         upload_formats: 'MP4, MP3, WAV, TXT and more · Up to 200 MB',
         upload_files_btn: 'Upload file',
         upload_or: 'Drop a file here or browse',
@@ -107,6 +126,15 @@ class VideoTranscriber {
         no_speech_notice:        'No speech detected in this video, so there is nothing to transcribe. Summary and translation are skipped — the original video is still available below.',
       },
       zh: {
+        provider: '模型服务', server_default: '使用服务器默认配置', custom: '自定义 API',
+        local_group: '本地模型', optional_key: 'API Key（可选）', model_hint: '选择或手动输入模型 ID',
+        test_model: '测试连接', testing: '正在等待模型回复…', connected: '连接成功',
+        local_note: '请使用转录服务所在机器上已下载的模型。连接失败时不会自动切换到云端。',
+        server_note: '沿用服务器配置。使用本地 Whisper 转录无需 API Key。',
+        api_note: '测试连接会向该服务发送一条简短提示，可能产生费用。',
+        need_model: '请选择或输入模型 ID。', need_key: '请填写该服务的 API Key。',
+        need_url: '请输入服务地址。', no_models: '没有找到模型，请先加载模型或手动输入 ID。',
+        check_server: '请检查服务地址、端口及模型 ID。',
         upload_formats: '支持 MP4、MP3、WAV、TXT 等格式 · 最大 200 MB',
         upload_files_btn: '上传文件',
         upload_or: '拖放文件到此处，或点击选择',
@@ -123,7 +151,7 @@ class VideoTranscriber {
         video_url_placeholder:   '请输入视频链接…',
         start_transcription:     '开始转录',
         ai_settings:             'AI 设置',
-        model_base_url:          'Model API 地址',
+        model_base_url:          '模型 API 地址',
         model_base_url_placeholder: 'https://openrouter.ai/api/v1',
         api_key:                 'API Key',
         api_key_placeholder:     'sk-...',
@@ -216,6 +244,9 @@ class VideoTranscriber {
     this.tabItems           = document.querySelectorAll('.tab-item');
     this.tabPanes           = document.querySelectorAll('.tab-pane');
     // settings
+    this.provider = document.getElementById('provider');
+    this.modelOptions = document.getElementById('modelOptions');
+    this.testModel = document.getElementById('testModel');
     this.settingsToggle     = document.getElementById('settingsToggle');
     this.settingsBody       = document.getElementById('settingsBody');
     this.modelBaseUrl       = document.getElementById('modelBaseUrl');
@@ -250,6 +281,13 @@ class VideoTranscriber {
     };
     this.form.addEventListener('submit', e => {
       e.preventDefault();
+      if (this.submitBtn.disabled) return;
+      const problem = this._modelProblem(true);
+      if (problem) {
+        if (!this.settingsBody.classList.contains('open')) this.settingsToggle.click();
+        this._setFetchStatus('err', problem);
+        return;
+      }
       if (this.useFile) {
         if (!this.pendingFile) return this._showError(this.t('choose'));
         this._startFileUpload(this.pendingFile);
@@ -260,26 +298,31 @@ class VideoTranscriber {
       this._switchLang(this.currentLang === 'en' ? 'zh' : 'en');
     });
 
-    // Settings toggle
-    this.settingsToggle.addEventListener('click', () => {
+    this.settingsToggle.onclick = () => {
       const open = this.settingsBody.classList.toggle('open');
+      this.settingsBody.inert = !open;
+      this.settingsToggle.setAttribute('aria-expanded', String(open));
       this.settingsToggle.classList.toggle('open', open);
-    });
-
-    // Fetch models
-    this.fetchModelsBtn.addEventListener('click', () => this._fetchModels());
-
-    // Auto-fetch when both fields filled (debounced)
-    const debouncedFetch = this._debounce(() => {
-      if (this.modelBaseUrl.value.trim() && this.apiKeyInput.value.trim()) this._fetchModels();
-    }, 900);
-    this.modelBaseUrl.addEventListener('input', debouncedFetch);
-    this.apiKeyInput.addEventListener('input', debouncedFetch);
-
-    // Persist settings
-    [this.modelBaseUrl, this.apiKeyInput, this.modelSelect, this.summaryLangSel, this.keepVideo].forEach(el => {
-      if (el) el.addEventListener('change', () => this._saveSettings());
-    });
+    };
+    this.provider.onchange = () => {
+      this.modelBaseUrl.value = providers[this.provider.value] || '';
+      this.apiKeyInput.value = this.modelSelect.value = '';
+      this._invalidateModels();
+      this._providerLabels();
+      this._saveSettings();
+      if (localProviders.has(this.provider.value)) this._queryModel(false);
+    };
+    this.modelBaseUrl.oninput = () => {
+      this.apiKeyInput.value = this.modelSelect.value = '';
+      this._invalidateModels();
+    };
+    this.apiKeyInput.oninput = () => this._invalidateModels();
+    this.modelSelect.oninput = () => this._invalidateModels(false);
+    this.fetchModelsBtn.onclick = () => this._queryModel(false);
+    this.testModel.onclick = () => this._queryModel(true);
+    for (const el of [this.modelBaseUrl, this.apiKeyInput, this.modelSelect, this.summaryLangSel, this.keepVideo]) {
+      el.addEventListener('change', () => this._saveSettings());
+    }
 
     // Tabs
     this.tabBtns.forEach(btn => {
@@ -369,99 +412,120 @@ class VideoTranscriber {
     const emphasis = document.createElement('em');
     emphasis.textContent = lang==='en' ? 'Transcriber' : '转录器';
     title.replaceChildren(lang==='en' ? 'AI Video ' : 'AI 视频', emphasis);
+    this._providerLabels();
     this._renderTracks();
     if (this.pendingFile) this._pick(this.pendingFile);
     this._applyMediaLabels();
   }
 
   /* ── Settings persistence ─────────────────────────────── */
+  _providerLabels() {
+    const provider = this.provider.value;
+    const local = localProviders.has(provider);
+    document.getElementById('modelFields').hidden = !provider;
+    document.getElementById('keyLabel').textContent = this.t(local ? 'optional_key' : 'api_key');
+    document.getElementById('localGroup').label = this.t('local_group');
+    document.getElementById('modelNote').textContent =
+      this.t(!provider ? 'server_note' : local ? 'local_note' : 'api_note');
+    this.settingsToggle.querySelector('span').textContent =
+      provider ? this.provider.selectedOptions[0].textContent : this.t('ai_settings');
+  }
+
   _saveSettings() {
-    const s = {
-      baseUrl:  this.modelBaseUrl.value,
-      apiKey:   this.apiKeyInput.value,
-      model:    this.modelSelect.value,
-      summaryLang: this.summaryLangSel.value,
-      keepVideo: this.keepVideo ? this.keepVideo.checked : true,
+    const settings = {
+      provider: this.provider.value, baseUrl: this.modelBaseUrl.value,
+      model: this.modelSelect.value, summaryLang: this.summaryLangSel.value,
+      keepVideo: this.keepVideo.checked
     };
-    try { localStorage.setItem('vt_settings', JSON.stringify(s)); } catch (_) {}
+    try {
+      localStorage.setItem('vt_settings', JSON.stringify(settings));
+      sessionStorage.setItem('vt_key', JSON.stringify({
+        provider: settings.provider, url: settings.baseUrl, key: this.apiKeyInput.value
+      }));
+    } catch {}
   }
 
   _loadSettings() {
     try {
-      const raw = localStorage.getItem('vt_settings');
-      if (!raw) return;
-      const s = JSON.parse(raw);
-      if (s.baseUrl)     this.modelBaseUrl.value = s.baseUrl;
-      if (s.apiKey)      this.apiKeyInput.value  = s.apiKey;
-      if (s.summaryLang) this.summaryLangSel.value = s.summaryLang;
-      if (this.keepVideo && typeof s.keepVideo === 'boolean') this.keepVideo.checked = s.keepVideo;
-      // Model options will be restored after fetching
-      this._savedModel = s.model || '';
-
-      // Auto-open settings if credentials were saved
-      if (s.baseUrl || s.apiKey) {
-        this.settingsBody.classList.add('open');
-        this.settingsToggle.classList.add('open');
-        // Attempt to re-fetch model list silently
-        if (s.baseUrl && s.apiKey) {
-          setTimeout(() => this._fetchModels(true), 400);
-        }
+      const s = JSON.parse(localStorage.getItem('vt_settings') || '{}');
+      const provider = s.provider ?? (s.baseUrl ? 'custom' : s.apiKey ? 'openai' : '');
+      if (provider && Object.hasOwn(providers, provider)) {
+        this.provider.value = provider;
+        this.modelBaseUrl.value = s.baseUrl || providers[provider];
+        this.modelSelect.value = s.model || '';
+        const saved = JSON.parse(sessionStorage.getItem('vt_key') || '{}');
+        if (s.apiKey) this.apiKeyInput.value = s.apiKey;
+        else if (saved.provider === provider && saved.url === this.modelBaseUrl.value)
+          this.apiKeyInput.value = saved.key || '';
       }
-    } catch (_) {}
+      if (s.summaryLang) this.summaryLangSel.value = s.summaryLang;
+      if (typeof s.keepVideo === 'boolean') this.keepVideo.checked = s.keepVideo;
+      if (s.apiKey) this._saveSettings();
+    } catch {}
   }
 
-  /* ── Fetch models ─────────────────────────────────────── */
-  async _fetchModels(silent = false) {
-    const baseUrl = this.modelBaseUrl.value.trim().replace(/\/$/, '');
-    const apiKey  = this.apiKeyInput.value.trim();
+  _invalidateModels(clear = true) {
+    this.modelRequest?.abort();
+    if (clear) this.modelOptions.replaceChildren();
+    this._setFetchStatus('', '');
+    this.testModel.disabled = this.fetchModelsBtn.disabled = false;
+    this.fetchIcon.className = 'fas fa-sync-alt';
+  }
 
-    if (!baseUrl || !apiKey) {
-      if (!silent) this._setFetchStatus('err', this.t('api_key') + ' & URL required');
-      return;
-    }
+  _modelProblem(requireModel) {
+    if (!this.provider.value) return '';
+    if (!this.modelBaseUrl.value.trim()) return this.t('need_url');
+    let loopback = false;
+    try {
+      loopback = ['localhost','127.0.0.1','[::1]','host.docker.internal'].includes(new URL(this.modelBaseUrl.value).hostname);
+    } catch { return this.t('need_url'); }
+    if (!loopback && !localProviders.has(this.provider.value) && !this.apiKeyInput.value.trim()) return this.t('need_key');
+    if (requireModel && !this.modelSelect.value.trim()) return this.t('need_model');
+    return '';
+  }
 
-    this.fetchModelsBtn.disabled = true;
-    this.fetchIcon.className = 'fas fa-spinner fa-spin';
-    if (!silent) this._setFetchStatus('', this.t('fetching_models'));
+  _appendModel(fd, probe = false) {
+    if (!this.provider.value) return;
+    fd.set('provider', this.provider.value);
+    fd.set(probe ? 'base_url' : 'model_base_url', this.modelBaseUrl.value.trim());
+    fd.set('api_key', this.apiKeyInput.value.trim());
+    fd.set('model_id', this.modelSelect.value.trim());
+  }
 
+  async _queryModel(test) {
+    this._invalidateModels(!test);
+    const problem = this._modelProblem(test);
+    if (problem) return this._setFetchStatus('err', problem);
+    const request = this.modelRequest = new AbortController();
+    this.fetchModelsBtn.disabled = this.testModel.disabled = true;
+    if (!test) this.fetchIcon.className = 'fas fa-spinner fa-spin';
+    this._setFetchStatus('', this.t(test ? 'testing' : 'fetching_models'));
     try {
       const fd = new FormData();
-      fd.append('base_url', baseUrl);
-      fd.append('api_key',  apiKey);
-
-      const resp = await fetch(`${this.apiBase}/models`, { method: 'POST', body: fd });
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err.detail || `HTTP ${resp.status}`);
-      }
+      this._appendModel(fd, true);
+      const resp = await fetch(this.apiBase + (test ? '/models/test' : '/models'),
+        {method:'POST', body:fd, signal:request.signal});
       const data = await resp.json();
-      const models = data.data || data.models || [];
-
-      // Rebuild select options
-      this.modelSelect.innerHTML = `<option value="">${this.t('model_default')}</option>`;
-      models.forEach(m => {
-        const opt = document.createElement('option');
-        opt.value = m.id;
-        opt.textContent = m.name || m.id;
-        this.modelSelect.appendChild(opt);
-      });
-
-      // Restore previously selected model
-      if (this._savedModel) {
-        this.modelSelect.value = this._savedModel;
-        this._savedModel = '';
+      if (request.signal.aborted) return;
+      if (!resp.ok) throw Error(data.detail || 'HTTP ' + resp.status);
+      if (test) {
+        this._setFetchStatus('ok', '✓ ' + this.t('connected') + ' · ' + data.model);
+      } else {
+        const models = data.data;
+        for (const m of models) this.modelOptions.append(new Option(m.name, m.id));
+        if (models.length === 1 && !this.modelSelect.value) this.modelSelect.value = models[0].id;
+        this._setFetchStatus(models.length ? 'ok' : '', models.length ?
+          this.t('models_loaded')(models.length) : this.t('no_models'));
       }
-
-      this._setFetchStatus('ok', typeof this.t('models_loaded') === 'function'
-        ? this.t('models_loaded')(models.length)
-        : `${models.length} models`);
-
+      this._saveSettings();
     } catch (e) {
-      console.warn('Model fetch error:', e);
-      this._setFetchStatus('err', this.t('models_error') + ': ' + e.message);
+      if (!request.signal.aborted) this._setFetchStatus('err',
+        this.currentLang === 'zh' ? this.t('check_server') : e.message);
     } finally {
-      this.fetchModelsBtn.disabled = false;
-      this.fetchIcon.className = 'fas fa-sync-alt';
+      if (!request.signal.aborted) {
+        this.fetchModelsBtn.disabled = this.testModel.disabled = false;
+        this.fetchIcon.className = 'fas fa-sync-alt';
+      }
     }
   }
 
@@ -563,12 +627,7 @@ class VideoTranscriber {
       fd.append('summary_language', sumLang);
       fd.append('download_video',   this.keepVideo && this.keepVideo.checked ? '1' : '0');
 
-      const apiKey  = this.apiKeyInput.value.trim();
-      const baseUrl = this.modelBaseUrl.value.trim().replace(/\/$/, '');
-      const modelId = this.modelSelect.value;
-      if (apiKey)  fd.append('api_key',       apiKey);
-      if (baseUrl) fd.append('model_base_url', baseUrl);
-      if (modelId) fd.append('model_id',       modelId);
+      this._appendModel(fd);
 
       const resp = await fetch(`${this.apiBase}/process-video`, { method: 'POST', body: fd });
       if (!resp.ok) {
@@ -620,12 +679,7 @@ class VideoTranscriber {
       fd.append('file', file, file.name);
       fd.append('summary_language', sumLang);
 
-      const apiKey  = this.apiKeyInput.value.trim();
-      const baseUrl = this.modelBaseUrl.value.trim().replace(/\/$/, '');
-      const modelId = this.modelSelect.value;
-      if (apiKey)  fd.append('api_key',       apiKey);
-      if (baseUrl) fd.append('model_base_url', baseUrl);
-      if (modelId) fd.append('model_id',       modelId);
+      this._appendModel(fd);
 
       const resp = await fetch(`${this.apiBase}/process-video`, { method: 'POST', body: fd });
       if (!resp.ok) {

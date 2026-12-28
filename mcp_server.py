@@ -97,12 +97,14 @@ async def transcribe_video(
         Literal["tiny", "base", "small", "medium", "large"],
         Field(description="Whisper model size; larger is more accurate but slower"),
     ] = "base",
+    model: Annotated[Optional[str], Field(description="Model ID on the configured server (default OPENAI_MODEL)")] = None,
     output_dir: Annotated[Optional[str], Field(description="Directory for the generated Markdown files")] = None,
 ) -> dict:
     args = _args_namespace(
         source=source,
         summary_language=summary_language,
         no_llm=no_llm,
+        model=model,
         keep_video=keep_video,
         whisper_model=whisper_model,
         output_dir=output_dir or DEFAULT_OUTPUT_DIR,

@@ -20,7 +20,7 @@ An AI-powered tool to transcribe, summarize, and archive videos and podcasts —
 - 🤖 **AI Text Optimization**: Automatic typo correction, sentence completion, and intelligent paragraphing
 - 🌍 **Multi-Language Summaries**: Generate intelligent summaries in 11 languages
 - ⚙️ **Conditional Translation**: Auto-translates the transcript when the summary language differs from the source language
-- 🔧 **Bring Your Own Model**: Configure any OpenAI-compatible API endpoint (OpenAI, OpenRouter, local LLM, etc.) directly in the UI — enter your API Base URL and API Key, then click **Fetch** to auto-discover available models
+- 🔧 **Local and cloud models** — discover and test models from Ollama, LM Studio, vLLM or an OpenAI-compatible service.
 - 📡 **Live Progress**: Server-sent events stream real-time status, with a badge showing whether the job took the subtitle or Whisper path
 - 📱 **Mobile-Friendly**: Responsive layout, dark UI
 
@@ -46,7 +46,7 @@ An AI-powered tool to transcribe, summarize, and archive videos and podcasts —
 - Python 3.11+
 - [Deno 2.x](https://deno.com/) (YouTube)
 - FFmpeg (required for yt-dlp audio extraction, merging downloaded video, and normalizing uploaded media)
-- An API key from any OpenAI-compatible provider (OpenAI, OpenRouter, etc.) — configurable directly in the UI, no server-side env var needed
+- Optional for text processing — a local chat model or a cloud provider API key.
 
 ### Installation
 
@@ -161,9 +161,22 @@ Paste a YouTube link to discover audio tracks. For multilingual videos, English 
 
 **3. (Optional) Configure your AI model** — click **AI Settings** to expand
 
-- Enter your **API Base URL** (e.g. `https://openrouter.ai/api/v1`) and **API Key**
-- Click **Fetch** to auto-load available models, then select one — or leave blank for the server default
-- Credentials are stored in your browser's `localStorage`, never sent anywhere but your chosen provider
+- Select **Ollama**, **LM Studio** or **vLLM**. Run the model server on the computer hosting Transcriber. The presets use ports 11434, 1234 and 8001 respectively. For vLLM use `--port 8001` to avoid port 8000 used by this app.
+- Choose a downloaded chat model from the list or type its exact ID. **Test connection** sends a fixed short prompt without your transcript. Local servers only need a key if authentication is enabled. For cloud use, choose OpenAI, OpenRouter or Custom and enter the key.
+- The browser remembers the model and address. Keys stay in tab session storage and are passed through the app backend to the selected provider.
+
+#### Local model quick start
+
+Start Ollama, then run the following example. Replace the model with any installed instruction-tuned model served via OpenAI-compatible Chat Completions, including compatible DeepSeek, GPT-OSS or Kimi variants.
+
+```bash
+ollama pull qwen2.5:7b
+venv/bin/python transcribe.py notes.txt --provider ollama --model qwen2.5:7b -l zh
+```
+
+For server defaults, CLI and MCP, set `LLM_PROVIDER=ollama` and `OPENAI_MODEL=qwen2.5:7b` in the process environment. Leave `OPENAI_BASE_URL` unset for presets. MCP accepts a per-call `model` override. Compose maps localhost to `host.docker.internal`. Ensure the container can reach the host service. For a trusted private network, set the private IP and /v1 path in the server's `OPENAI_BASE_URL` and select the server default in the UI.
+
+Whisper still handles speech recognition. Local models handle editing, translation and summaries. A failed local call stops the job without cloud fallback. For offline use, choose a local file and pre-download all models. Check that the model server itself uses local inference. Small models may omit details or invent facts.
 
 **4. Start processing** — click **Transcribe**. For **URL** jobs a badge shows the active mode:
 
@@ -201,6 +214,7 @@ Exit codes: `0` success, `2` bad input, `1` download/transcode failure.
 | Flag | Meaning |
 |------|---------|
 | `-l, --summary-language` | Summary language (`en`, `zh`, `es`, `fr`, `de`, `it`, `pt`, `ru`, `ja`, `ko`, `ar`) |
+| `--provider`, `--model` | Provider preset and model ID |
 | `--no-llm` | Transcript only — skips optimize/translate/summarize, needs no API key |
 | `--no-video` | Don't keep the original video |
 | `--whisper-model` | `tiny` … `large`, default `base` |
@@ -330,6 +344,7 @@ All endpoints are served from the same origin as the UI.
 | `GET` | `/api/download/{filename}` | Download a result as an attachment (`.md` or media). Optional `?name=` sets a friendly filename |
 | `GET` | `/api/media/{filename}` | Stream media inline for the player — supports HTTP Range, so seeking works |
 | `DELETE` | `/api/task/{task_id}` | Cancel a running job and drop its record |
+| `POST` | `/api/models/test` | Test with a fixed prompt (`provider`, `base_url`, `model_id`, `api_key`) |
 | `POST` | `/api/models` | Proxy: list models from any OpenAI-compatible provider |
 | `GET` | `/api/tasks/active` | Active job counters (debugging) |
 
@@ -342,9 +357,10 @@ All endpoints are served from the same origin as the UI.
 | `file` | file | – | Multipart upload. Takes precedence over `url` |
 | `summary_language` | string | `zh` | Target summary language code |
 | `download_video` | string | `1` | `0`/`false`/`no`/`off` disables the original video download |
-| `api_key` | string | `""` | Per-request API key; falls back to `OPENAI_API_KEY` |
+| `provider` | string | `""` | `ollama`, `lmstudio`, `vllm`, `openai`, `openrouter`, `custom` |
+| `api_key` | string | `""` | Optional for local servers. Explicit endpoints never inherit server keys. |
 | `model_base_url` | string | `""` | Per-request OpenAI-compatible base URL |
-| `model_id` | string | `""` | Model to use; blank means server default |
+| `model_id` | string | `""` | Model ID required for explicit local presets |
 
 ```bash
 # Transcribe a URL, skipping the video download
@@ -419,6 +435,9 @@ All are optional — the app runs with defaults and accepts AI credentials from 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `OPENAI_API_KEY` | API key (server-side default) | – |
+| `LLM_PROVIDER` | Provider preset | – |
+| `OPENAI_MODEL` | Default model ID | – |
+| `LLM_API_KEY` | Optional local server key | – |
 | `OPENAI_BASE_URL` | OpenAI-compatible endpoint | provider default |
 | `OPENAI_TRANSLATION_MODEL` | Model used for translation | `gpt-4o` |
 | `WHISPER_MODEL_SIZE` | Whisper model size | `base` |
@@ -489,7 +508,7 @@ Allowed extensions: `.txt`, `.mp3`, `.mp4`, `.m4a`, `.wav`, `.webm`, `.mkv`, `.o
 <details>
 <summary><b>The AI features are unavailable — what now?</b></summary>
 
-They need an API key from any OpenAI-compatible provider. Enter it in the **AI Settings** panel in the UI (no restart needed), or set `OPENAI_API_KEY` for a server-side default. Without a key, transcription still works — Whisper runs locally — but optimization, translation, and summaries fall back to basic formatting.
+Whisper runs locally without a key. For AI editing, translation and summaries, select a downloaded chat model or configure a cloud API key in **AI Settings**.
 
 </details>
 
@@ -500,7 +519,7 @@ Usually environment configuration rather than a code bug. Check that you:
 
 - Activated the virtualenv: `source venv/bin/activate`
 - Installed deps inside it: `pip install -r requirements.txt`
-- Configured an API key in **AI Settings**, or set `OPENAI_API_KEY`
+- Check **Test connection** for your chosen model or verify server environment settings.
 - Installed FFmpeg: `brew install ffmpeg` / `sudo apt install ffmpeg`
 - Freed port 8000, or changed `PORT`
 

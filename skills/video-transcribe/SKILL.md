@@ -39,11 +39,12 @@ Useful flags:
 | `--whisper-model small` | Accuracy matters more than speed. `tiny` to `large`, default `base` |
 | `-o <dir>` | Write the Markdown somewhere other than `./temp` |
 
-The LLM steps need an OpenAI-compatible key via `OPENAI_API_KEY` and optionally
-`OPENAI_BASE_URL`. Without one the pipeline still transcribes but falls back to
-basic formatting; prefer `--no-llm` when the user only needs the transcript.
+For local inference, set `LLM_PROVIDER` to `ollama`, `lmstudio` or `vllm` and
+`OPENAI_MODEL` to the installed model ID. The CLI also accepts
+`--provider ollama --model qwen2.5:7b`. If a local call fails, report the error
+without switching to cloud inference. Use `--no-llm` for raw transcripts.
 
-Provider settings:
+Cloud provider settings
 
 ```bash
 export OPENAI_API_KEY="your_api_key_here"

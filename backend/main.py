@@ -21,6 +21,8 @@ import openai
 from video_processor import VideoProcessor, LANGUAGE_CODE, audio_tracks
 from transcriber import Transcriber
 from summarizer import Summarizer
+from model_config import ModelConfig, resolve
+from llm_client import answer_text
 from translator import Translator
 from pipeline import (
     MEDIA_MIME,
@@ -76,6 +78,11 @@ async def revalidate_frontend(request, call_next):
     不带 Cache-Control 时浏览器会按 Last-Modified 自行缓存数天，
     改了 app.js 后用户仍跑旧代码，而新的 index.html 已生效，两者对不上。
     """
+    # Local providers run on the backend host. Other sites must not trigger
+    # discovery, inference or uploads through the browser's ambient access.
+    origin = request.headers.get("origin")
+    if request.method == "POST" and origin and urlsplit(origin).netloc != request.headers.get("host"):
+        return JSONResponse({"detail": "Cross-origin POST denied"}, status_code=403)
     response = await call_next(request)
     path = request.url.path
     if (path == "/" or path.startswith("/static/")) and "cache-control" not in response.headers:
@@ -97,8 +104,6 @@ TEMP_DIR.mkdir(exist_ok=True)
 # 初始化处理器
 video_processor = VideoProcessor()
 transcriber = Transcriber(os.getenv("WHISPER_MODEL_SIZE") or "base")
-summarizer = Summarizer()
-translator = Translator()
 
 # 存储任务状态 - 使用文件持久化
 TASKS_FILE = TEMP_DIR / "tasks.json"
@@ -311,11 +316,8 @@ async def _run_post_extract_pipeline(
     video_title: str,
     source_ref: str,
     summary_language: str,
-    request_summarizer: Summarizer,
+    config: ModelConfig,
     dedup_url: Optional[str] = None,
-    api_key: str = "",
-    model_base_url: str = "",
-    model_id: str = "",
     media_task: Optional[asyncio.Task] = None,
     media_filename: Optional[str] = None,
     media_download_name: Optional[str] = None,
@@ -390,6 +392,8 @@ async def _run_post_extract_pipeline(
     save_tasks(tasks)
     await broadcast_task_update(task_id, tasks[task_id])
 
+    request_summarizer = Summarizer(config=config)
+    translator = Translator(config=config)
     script = await request_summarizer.optimize_transcript(raw_script)
 
     script_with_title = f"# {video_title}\n\n{script}\n\nsource: {source_ref}\n"
@@ -406,17 +410,6 @@ async def _run_post_extract_pipeline(
     translation_filename = None
     translation_path = None
 
-    eff_key = (api_key or "").strip()
-    eff_base = (model_base_url or "").strip().rstrip("/")
-    if eff_key:
-        request_translator = Translator(
-            api_key=eff_key,
-            base_url=eff_base or None,
-            model=model_id or None,
-        )
-    else:
-        request_translator = translator
-
     need_translation = translator.languages_differ_for_translation(
         detected_language, summary_language
     )
@@ -430,7 +423,7 @@ async def _run_post_extract_pipeline(
         save_tasks(tasks)
         await broadcast_task_update(task_id, tasks[task_id])
 
-        translation_content = await request_translator.translate_text(
+        translation_content = await translator.translate_text(
             script, summary_language, detected_language
         )
         translation_with_title = f"# {video_title}\n\n{translation_content}\n\nsource: {source_ref}\n"
@@ -519,38 +512,67 @@ async def read_root():
     """返回前端页面"""
     return FileResponse(str(PROJECT_ROOT / "static" / "index.html"))
 
-@app.post("/api/models")
-async def list_models(
-    base_url: str = Form(default=""),
-    api_key:  str = Form(default=""),
-):
-    """Proxy: fetch model list from any OpenAI-compatible API."""
-    # A request-supplied endpoint must use credentials supplied with that request.
-    if base_url and not api_key.strip():
-        raise HTTPException(status_code=400, detail="Provide an API key for a custom endpoint")
-    effective_key = api_key.strip() or os.getenv("OPENAI_API_KEY", "")
-    effective_url = base_url.rstrip("/") or os.getenv("OPENAI_BASE_URL") or None
+def request_config(provider, url, key, model="", *, discovery=False):
+    try:
+        return resolve(provider, url, key, model, discovery=discovery)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
-    if not effective_key:
-        raise HTTPException(status_code=400, detail="API key is required")
+
+def model_failure(exc):
+    if isinstance(exc, openai.AuthenticationError):
+        return "Check your API key."
+    if isinstance(exc, openai.APITimeoutError):
+        return "Model server timed out."
+    if isinstance(exc, openai.APIConnectionError):
+        return "Cannot reach the model server. Check its address and port."
+    return "Check the server address, model ID and Chat Completions support."
+
+
+@app.post("/api/models")
+async def list_models(base_url: str = Form(""), api_key: str = Form(""), provider: str = Form("")):
+    config = request_config(provider, base_url, api_key, discovery=True)
+
+    def fetch():
+        with config.client(timeout=10) as client:
+            return client.models.list().data
 
     try:
-        client = openai.OpenAI(api_key=effective_key, base_url=effective_url)
-        resp   = await asyncio.to_thread(client.models.list)
-        models = [{"id": m.id, "name": getattr(m, "name", m.id)} for m in resp.data]
-        # Sort by id for readability
-        models.sort(key=lambda x: x["id"])
-        return {"data": models}
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        data = await asyncio.to_thread(fetch)
+        models = [{"id": m.id, "name": getattr(m, "name", None) or m.id} for m in data
+                  if not config.local or not m.id.lower().endswith((":cloud", "-cloud"))]
+        return {"data": sorted(models, key=lambda item: item["id"])}
+    except Exception as exc:
+        raise HTTPException(502, model_failure(exc)) from exc
+
+
+@app.post("/api/models/test")
+async def test_model(base_url: str = Form(""), api_key: str = Form(""),
+                     provider: str = Form(""), model_id: str = Form("")):
+    config = request_config(provider, base_url, api_key, model_id)
+    if not config.key or not config.model:
+        raise HTTPException(400, "Select or type a model ID first.")
+
+    def test():
+        with config.client(timeout=90) as client:
+            response = client.chat.completions.create(
+                model=config.model, messages=[{"role": "user", "content": "Reply with OK only."}],
+                max_tokens=256, temperature=0.1)
+            return bool(answer_text(response.choices[0].message.content))
+
+    try:
+        answered = await asyncio.to_thread(test)
+    except Exception as exc:
+        raise HTTPException(502, model_failure(exc)) from exc
+    if not answered:
+        raise HTTPException(502, "Model returned no text. Check its reasoning settings.")
+    return {"ok": True, "model": config.model}
 
 
 async def _enqueue_upload_job(
     file: UploadFile,
     summary_language: str,
-    api_key: str,
-    model_base_url: str,
-    model_id: str,
+    config: ModelConfig,
 ) -> dict:
     """保存上传文件并入队 process_upload_task，返回 {task_id, message}。"""
     raw_name = file.filename or "upload.bin"
@@ -616,9 +638,7 @@ async def _enqueue_upload_job(
             video_title,
             ext,
             summary_language,
-            api_key,
-            model_base_url,
-            model_id,
+            config,
         )
     )
     active_tasks[task_id] = bg
@@ -664,6 +684,7 @@ async def process_video(
     api_key: str = Form(default=""),
     model_base_url: str = Form(default=""),
     model_id: str = Form(default=""),
+    provider: str = Form(default=""),
     download_video: str = Form(default="1"),
     audio_language: str = Form(default=""),
     file: Optional[UploadFile] = File(None),
@@ -672,11 +693,12 @@ async def process_video(
     处理视频链接或本地上传（multipart 中带 file 且无有效 URL 时走上传流程）。
     上传与 URL 共用此路径，便于反向代理只放行 /api/process-video 的环境。
     """
+    config = request_config(provider, model_base_url, api_key, model_id)
     want_video = str(download_video).strip().lower() not in ("0", "false", "no", "off", "")
     try:
         if file is not None and (file.filename or "").strip():
             return await _enqueue_upload_job(
-                file, summary_language, api_key, model_base_url, model_id
+                file, summary_language, config
             )
 
         stripped = (url or "").strip()
@@ -696,7 +718,8 @@ async def process_video(
                 raise HTTPException(400, "Audio selection requires a YouTube video")
 
         # 同一链接正在处理：设置相同则复用，换了模型或摘要语言则取消旧任务重新开始
-        settings = task_settings(summary_language, model_base_url, model_id, want_video, audio_language)
+        settings = task_settings(summary_language, model_base_url, config.model, want_video, audio_language)
+        settings["provider"] = config.provider
         running_id = find_running_task(url)
         if running_id:
             if tasks[running_id].get("settings") == settings:
@@ -726,7 +749,7 @@ async def process_video(
         # 创建并跟踪异步任务
         task = asyncio.create_task(
             process_video_task(
-                task_id, url, summary_language, api_key, model_base_url, model_id, want_video, audio_language
+                task_id, url, summary_language, config, want_video, audio_language
             )
         )
         active_tasks[task_id] = task
@@ -743,9 +766,7 @@ async def process_video_task(
     task_id: str,
     url: str,
     summary_language: str,
-    api_key: str = "",
-    model_base_url: str = "",
-    model_id: str = "",
+    config: ModelConfig = ModelConfig(),
     want_video: bool = True,
     audio_language: str = "",
 ):
@@ -778,18 +799,6 @@ async def process_video_task(
                     audio_language,
                 )
             )
-
-        # 如果前端传入了 API 凭据，创建专用 Summarizer（线程安全，覆盖全局实例）
-        if api_key:
-            effective_url = model_base_url.rstrip("/") or None
-            request_summarizer = Summarizer(
-                api_key=api_key,
-                base_url=effective_url,
-                model=model_id or None,
-            )
-            logger.info(f"使用前端提供的 API Key，base_url={effective_url}, model={model_id or 'default'}")
-        else:
-            request_summarizer = summarizer  # 全局实例（使用环境变量）
 
         # Translated captions may differ from the selected dubbed performance.
         if audio_language:
@@ -863,11 +872,8 @@ async def process_video_task(
             video_title=video_title,
             source_ref=url,
             summary_language=summary_language,
-            request_summarizer=request_summarizer,
+            config=config,
             dedup_url=url,
-            api_key=api_key,
-            model_base_url=model_base_url,
-            model_id=model_id,
             media_task=media_task,
         )
 
@@ -882,6 +888,8 @@ async def process_video_task(
             media_task.cancel()
         raise
     except Exception as e:
+        if isinstance(e, openai.OpenAIError):
+            e = RuntimeError(model_failure(e))
         logger.error(f"任务 {task_id} 处理失败: {str(e)}")
         # 主流程已失败，不要让原视频下载在后台继续跑
         if media_task is not None and not media_task.done():
@@ -912,10 +920,11 @@ async def process_upload(
     api_key: str = Form(default=""),
     model_base_url: str = Form(default=""),
     model_id: str = Form(default=""),
+    provider: str = Form(default=""),
 ):
-    """独立上传入口；逻辑与 multipart 带 file 的 /api/process-video 相同。"""
+    config = request_config(provider, model_base_url, api_key, model_id)
     return await _enqueue_upload_job(
-        file, summary_language, api_key, model_base_url, model_id
+        file, summary_language, config
     )
 
 
@@ -926,26 +935,11 @@ async def process_upload_task(
     video_title: str,
     ext_lower: str,
     summary_language: str,
-    api_key: str = "",
-    model_base_url: str = "",
-    model_id: str = "",
+    config: ModelConfig,
 ):
     source_ref = f"upload:{original_name}"
     scratch = None
     try:
-        if api_key:
-            effective_url = model_base_url.rstrip("/") or None
-            request_summarizer = Summarizer(
-                api_key=api_key,
-                base_url=effective_url,
-                model=model_id or None,
-            )
-            logger.info(
-                f"上传任务使用前端 API Key，base_url={effective_url}, model={model_id or 'default'}"
-            )
-        else:
-            request_summarizer = summarizer
-
         if ext_lower == ".txt":
             tasks[task_id].update({
                 "progress": 20,
@@ -995,16 +989,15 @@ async def process_upload_task(
             video_title=video_title,
             source_ref=source_ref,
             summary_language=summary_language,
-            request_summarizer=request_summarizer,
+            config=config,
             dedup_url=None,
-            api_key=api_key,
-            model_base_url=model_base_url,
-            model_id=model_id,
             media_filename=saved_path.name if is_media_upload else None,
             media_download_name=original_name if is_media_upload else None,
         )
 
     except Exception as e:
+        if isinstance(e, openai.OpenAIError):
+            e = RuntimeError(model_failure(e))
         logger.error(f"任务 {task_id} 处理失败: {str(e)}")
         if task_id in active_tasks:
             del active_tasks[task_id]

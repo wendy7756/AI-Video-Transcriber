@@ -5,7 +5,7 @@ yt-dlp[default]>=2026.12.12
 faster-whisper>=1.2.1
 # Tested decoder. PyAV 19 dropped metadata_errors used by faster-whisper.
 av==16.1.0
-openai>=1.51.0
+openai>=1.58.1
 pydantic>=2.7.0
 aiofiles>=24.1.0
 

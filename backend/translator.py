@@ -23,7 +23,7 @@ class Translator:
         config = config or resolve(base_url=base_url, api_key=api_key, model=model)
         self.local = config.local
         self.client = config.client()
-        self._translation_model = config.model or os.getenv("OPENAI_TRANSLATION_MODEL", "gpt-4o")
+        self._translation_model = config.model or os.getenv("OPENAI_TRANSLATION_MODEL", "gpt-6-luna")
 
         self.language_map = {
             "zh": "中文（简体）",

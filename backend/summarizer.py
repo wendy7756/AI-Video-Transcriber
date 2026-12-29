@@ -21,7 +21,7 @@ class Summarizer:
         self.local = config.local
         self.client = config.client()
         self.fast_model = config.model or "gpt-3.5-turbo"
-        self.advanced_model = config.model or "gpt-4o"
+        self.advanced_model = config.model or "gpt-6-luna"
 
         # 支持的语言映射
         self.language_map = {

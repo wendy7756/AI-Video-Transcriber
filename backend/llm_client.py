@@ -23,6 +23,9 @@ def answer_text(content):
     return text
 
 
+_REASONING_PREFIXES = ("o1", "o3", "o4", "gpt-5", "gpt-6")
+
+
 async def complete_text(client, *, model: str, messages: list, max_tokens: int, temperature: float) -> str:
     """调用 chat/completions 并返回非空正文；两次都为空时抛出 EmptyLLMResponse。
 
@@ -34,13 +37,24 @@ async def complete_text(client, *, model: str, messages: list, max_tokens: int, 
     """
     tokens = max_tokens
     finish_reason = None
+    is_luna = model.startswith("gpt-6-luna")
+    is_reasoning = model.startswith(_REASONING_PREFIXES)
     for attempt in (1, 2):
+        if is_luna:
+            params = {
+                "max_completion_tokens": tokens,
+                "reasoning_effort": "none",
+                "temperature": temperature,
+            }
+        elif is_reasoning:
+            params = {"max_completion_tokens": tokens}
+        else:
+            params = {"max_tokens": tokens, "temperature": temperature}
         response = await asyncio.to_thread(
             client.chat.completions.create,
             model=model,
             messages=messages,
-            max_tokens=tokens,
-            temperature=temperature,
+            **params,
         )
         choice = response.choices[0]
         content = answer_text(choice.message.content)

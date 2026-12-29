@@ -97,6 +97,30 @@ class CompleteTextTests(unittest.TestCase):
             self.call(client)
         self.assertEqual(len(client.calls), 2)
 
+    def test_gpt_6_luna_uses_reasoning_effort_none_and_max_completion_tokens(self):
+        client = ScriptedClient(reply("answer"))
+        result = asyncio.run(complete_text(
+            client, model="gpt-6-luna", messages=[{"role": "user", "content": "hi"}],
+            max_tokens=1000, temperature=0.3,
+        ))
+        self.assertEqual(result, "answer")
+        self.assertEqual(client.calls[0]["max_completion_tokens"], 1000)
+        self.assertEqual(client.calls[0]["reasoning_effort"], "none")
+        self.assertEqual(client.calls[0]["temperature"], 0.3)
+        self.assertNotIn("max_tokens", client.calls[0])
+
+    def test_other_gpt_6_models_omit_reasoning_effort_none_and_temperature(self):
+        client = ScriptedClient(reply("answer"))
+        result = asyncio.run(complete_text(
+            client, model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}],
+            max_tokens=1000, temperature=0.3,
+        ))
+        self.assertEqual(result, "answer")
+        self.assertEqual(client.calls[0]["max_completion_tokens"], 1000)
+        self.assertNotIn("reasoning_effort", client.calls[0])
+        self.assertNotIn("temperature", client.calls[0])
+        self.assertNotIn("max_tokens", client.calls[0])
+
 
     def test_slow_call_does_not_block_event_loop(self):
         """A slow LLM call must not freeze SSE progress updates / status requests."""

@@ -431,7 +431,7 @@ AI-Video-Transcriber/
 | `OPENAI_MODEL` | 默认模型 ID | – |
 | `LLM_API_KEY` | 本地服务可选密钥 | – |
 | `OPENAI_BASE_URL` | OpenAI 兼容端点 | 服务商默认 |
-| `OPENAI_TRANSLATION_MODEL` | 翻译使用的模型 | `gpt-4o` |
+| `OPENAI_TRANSLATION_MODEL` | 翻译使用的模型 | `gpt-6-luna` |
 | `WHISPER_MODEL_SIZE` | Whisper 模型大小 | `base` |
 | `UPLOAD_MAX_MB` | 本地上传单文件大小上限（MB） | `200` |
 | `VIDEO_MAX_HEIGHT` | 原视频下载的清晰度上限 | `720` |

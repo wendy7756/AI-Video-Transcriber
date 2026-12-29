@@ -439,7 +439,7 @@ All are optional — the app runs with defaults and accepts AI credentials from 
 | `OPENAI_MODEL` | Default model ID | – |
 | `LLM_API_KEY` | Optional local server key | – |
 | `OPENAI_BASE_URL` | OpenAI-compatible endpoint | provider default |
-| `OPENAI_TRANSLATION_MODEL` | Model used for translation | `gpt-4o` |
+| `OPENAI_TRANSLATION_MODEL` | Model used for translation | `gpt-6-luna` |
 | `WHISPER_MODEL_SIZE` | Whisper model size | `base` |
 | `UPLOAD_MAX_MB` | Max upload size per file (MB) | `200` |
 | `VIDEO_MAX_HEIGHT` | Max height for the original video download | `720` |
